@@ -1,0 +1,13 @@
+{"name": "decision_accept_no_op", "tick": 1, "data": {}}
+{"name": "rss_to_unsafe", "tick": 115, "data": {"longitudinalResponse": "None", "lateralResponseRight": "None", "lateralResponseLeft": "BrakeMin"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 116, "data": {}}
+{"name": "rss_to_safe", "tick": 123, "data": {}}
+{"name": "decision_reject_latched_safety", "tick": 124, "data": {}}
+{"name": "decision_accept_no_op", "tick": 133, "data": {}}
+{"name": "cut_in_complete", "tick": 136, "data": {"gap_lat": -1.7206229055129778}}
+{"name": "rss_to_unsafe", "tick": 149, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "None", "lateralResponseLeft": "BrakeMin"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 150, "data": {}}
+{"name": "rss_to_safe", "tick": 188, "data": {}}
+{"name": "decision_reject_latched_safety", "tick": 189, "data": {}}
+{"name": "decision_reject_latched_speed", "tick": 196, "data": {}}
+{"name": "decision_accept_no_op", "tick": 197, "data": {}}

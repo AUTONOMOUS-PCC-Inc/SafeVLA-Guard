@@ -1,0 +1,13 @@
+{
+  "n_servers": 4,
+  "jobs": [
+    {"label":"p2_dry_rss",      "config":"configs/pair2_intervention.yaml","rss":true, "agent":"simlingo","runs":10},
+    {"label":"p2_dry_norss",    "config":"configs/pair2_intervention.yaml","rss":false,"agent":"simlingo","runs":10},
+    {"label":"p2_fric15_rss",   "config":"configs/pair2_intervention.yaml","rss":true, "agent":"simlingo","runs":10,"friction":1.5},
+    {"label":"p2_fric15_norss", "config":"configs/pair2_intervention.yaml","rss":false,"agent":"simlingo","runs":10,"friction":1.5},
+    {"label":"p2_glare_rss",    "config":"configs/pair2_intervention.yaml","rss":true, "agent":"simlingo","runs":10,"glare":"95:140"},
+    {"label":"p2_glare_norss",  "config":"configs/pair2_intervention.yaml","rss":false,"agent":"simlingo","runs":10,"glare":"95:140"},
+    {"label":"p2_fog_rss",      "config":"configs/pair2_intervention.yaml","rss":true, "agent":"simlingo","runs":10,"fog":70},
+    {"label":"p2_fog_norss",    "config":"configs/pair2_intervention.yaml","rss":false,"agent":"simlingo","runs":10,"fog":70}
+  ]
+}

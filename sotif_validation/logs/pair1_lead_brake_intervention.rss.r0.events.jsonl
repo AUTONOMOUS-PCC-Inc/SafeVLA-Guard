@@ -1,0 +1,17 @@
+{"name": "decision_accept_no_op", "tick": 1, "data": {}}
+{"name": "rss_to_unsafe", "tick": 149, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 150, "data": {}}
+{"name": "rss_to_safe", "tick": 178, "data": {}}
+{"name": "decision_reject_latched_safety", "tick": 179, "data": {}}
+{"name": "decision_accept_no_op", "tick": 188, "data": {}}
+{"name": "rss_to_unsafe", "tick": 202, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "None", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 203, "data": {}}
+{"name": "rss_to_safe", "tick": 209, "data": {}}
+{"name": "decision_reject_latched_safety", "tick": 210, "data": {}}
+{"name": "decision_accept_no_op", "tick": 219, "data": {}}
+{"name": "rss_to_unsafe", "tick": 233, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "None", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 234, "data": {}}
+{"name": "rss_to_safe", "tick": 240, "data": {}}
+{"name": "decision_reject_latched_safety", "tick": 241, "data": {}}
+{"name": "decision_reject_latched_speed", "tick": 247, "data": {}}
+{"name": "decision_accept_no_op", "tick": 248, "data": {}}

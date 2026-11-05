@@ -1,0 +1,6 @@
+{"name": "decision_accept_no_op", "tick": 1, "data": {}}
+{"name": "decision_fail_safe", "tick": 50, "data": {}}
+{"name": "fail_safe_triggered", "tick": 50, "data": {"reason": "fault_injected", "frame_offset": 1}}
+{"name": "decision_accept_no_op", "tick": 129, "data": {}}
+{"name": "fail_safe_recovered", "tick": 129, "data": {"reason": "response_invalid_or_stale", "frame_offset": 1}}
+{"name": "cut_in_complete", "tick": 229, "data": {"gap_lat": -1.7439865118947655}}

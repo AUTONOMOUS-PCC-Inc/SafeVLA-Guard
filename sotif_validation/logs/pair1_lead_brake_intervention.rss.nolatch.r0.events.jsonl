@@ -1,0 +1,43 @@
+{"name": "decision_accept_no_op", "tick": 1, "data": {}}
+{"name": "rss_to_unsafe", "tick": 149, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 150, "data": {}}
+{"name": "rss_to_safe", "tick": 151, "data": {}}
+{"name": "decision_accept_no_op", "tick": 152, "data": {}}
+{"name": "rss_to_unsafe", "tick": 153, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 154, "data": {}}
+{"name": "rss_to_safe", "tick": 155, "data": {}}
+{"name": "decision_accept_no_op", "tick": 156, "data": {}}
+{"name": "rss_to_unsafe", "tick": 157, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 158, "data": {}}
+{"name": "rss_to_safe", "tick": 159, "data": {}}
+{"name": "decision_accept_no_op", "tick": 160, "data": {}}
+{"name": "rss_to_unsafe", "tick": 161, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 162, "data": {}}
+{"name": "rss_to_safe", "tick": 163, "data": {}}
+{"name": "decision_accept_no_op", "tick": 164, "data": {}}
+{"name": "rss_to_unsafe", "tick": 165, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 166, "data": {}}
+{"name": "rss_to_safe", "tick": 167, "data": {}}
+{"name": "decision_accept_no_op", "tick": 168, "data": {}}
+{"name": "rss_to_unsafe", "tick": 169, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 170, "data": {}}
+{"name": "rss_to_safe", "tick": 171, "data": {}}
+{"name": "decision_accept_no_op", "tick": 172, "data": {}}
+{"name": "rss_to_unsafe", "tick": 173, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 174, "data": {}}
+{"name": "rss_to_safe", "tick": 175, "data": {}}
+{"name": "decision_accept_no_op", "tick": 176, "data": {}}
+{"name": "rss_to_unsafe", "tick": 177, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 178, "data": {}}
+{"name": "rss_to_safe", "tick": 179, "data": {}}
+{"name": "decision_accept_no_op", "tick": 180, "data": {}}
+{"name": "rss_to_unsafe", "tick": 181, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 182, "data": {}}
+{"name": "rss_to_safe", "tick": 183, "data": {}}
+{"name": "decision_accept_no_op", "tick": 184, "data": {}}
+{"name": "rss_to_unsafe", "tick": 185, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 186, "data": {}}
+{"name": "rss_to_safe", "tick": 187, "data": {}}
+{"name": "decision_accept_no_op", "tick": 188, "data": {}}
+{"name": "rss_to_unsafe", "tick": 189, "data": {"longitudinalResponse": "BrakeMin", "lateralResponseRight": "BrakeMin", "lateralResponseLeft": "None"}}
+{"name": "decision_rss_reject_hard_brake", "tick": 190, "data": {}}

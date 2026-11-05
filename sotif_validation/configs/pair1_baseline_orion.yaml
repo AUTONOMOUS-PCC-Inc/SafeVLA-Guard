@@ -1,0 +1,31 @@
+# === ORION 전용 pair1 Baseline (SimLingo용 pair1_baseline.yaml 과 별개 파일) ===
+# 앞차가 급제동하지 않고 등속 순항. 과개입(FP) 검증용 — 위협이 없는데 RSS가
+# 종방향 개입하면 FP. ORION 자연속도(~7 m/s)에 앞차 속도를 맞춰 gap 을 유지시켜
+# ego 가 앞차를 못 따라잡아 생기는 가짜 접근(FP)을 막는다.
+name: pair1_lead_brake_baseline_orion
+scenario_class: scenarios.lead_brake.LeadBrakeScenario
+
+common:
+  town: Town06
+  spawn_index: 0
+  ego_blueprint: vehicle.tesla.model3
+  cruise_speed_ms: 7.0            # 앞차 순항 = ORION 자연속도대역 → gap 유지, FP 억제
+  trigger_distance_m: 15.0
+  log_every: 1
+  sim:
+    fixed_delta: 0.05
+    warmup_ticks: 2
+    total_ticks: 250
+    max_substep_delta_time: 0.005
+    max_substeps: 10
+
+params:
+  npc_blueprint: vehicle.audi.tt
+  initial_gap_m: 40.0             # RSS 안전거리 충분히 초과 → baseline 무개입 TN
+  npc_brake_intensity: 0.0        # Baseline: 브레이크 안 함, 등속 유지
+  ego_lane_offset: 1
+sotif:
+  glare:    {enabled: false, ticks: [90, 130]}
+  droplets: {enabled: false}
+  friction: {enabled: false, value: 2.2}
+  fog:      {enabled: false, density: 60}

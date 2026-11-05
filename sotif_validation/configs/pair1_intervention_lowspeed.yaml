@@ -1,0 +1,35 @@
+# 쌍 1 Intervention (저속 대조군): 선행차가 트리거 후 급제동.
+# pair1_baseline_lowspeed.yaml 과 params.npc_brake_intensity(0.0 -> 1.0)만 다르다.
+#
+# Step I-1 목적: ORION 이 앞차 급제동에 반응하지 않는 원인을 가른다.
+#   (A) 게인 부작용  — 20 m/s 는 ORION 학습분포 밖이라 장면 해석이 무너진 것
+#   (B) 내재적 한계  — 게인과 무관하게 앞차 제동을 못 잡는 것
+# 이 config 는 ORION 의 **자연 순항속도(≈7.6 m/s) 아래**에서 돌리므로 게인이 필요 없다.
+# 여기서 제대로 제동하면 (A), 여기서도 못 하면 (B).
+name: pair1_lead_brake_intervention_lowspeed
+scenario_class: scenarios.lead_brake.LeadBrakeScenario
+
+common:
+  town: Town06
+  spawn_index: 0
+  ego_blueprint: vehicle.tesla.model3
+  cruise_speed_ms: 4.5            # baseline_lowspeed 와 동일 (ORION 5 m/s 캡 아래)
+  trigger_distance_m: 22.5        # 4.5 m/s 에서 ~tick100 트리거
+  log_every: 1
+  sim:
+    fixed_delta: 0.05
+    warmup_ticks: 2
+    total_ticks: 250
+    max_substep_delta_time: 0.005
+    max_substeps: 10
+
+params:
+  npc_blueprint: vehicle.audi.tt
+  initial_gap_m: 25.0             # baseline_lowspeed 와 동일 (paired 비교)
+  npc_brake_intensity: 1.0        # Intervention: 트리거 후 급제동
+  ego_lane_offset: 1
+sotif:                  # 전부 false = 정상조건
+  glare:    {enabled: false, ticks: [90, 130]}
+  droplets: {enabled: false}
+  friction: {enabled: false, value: 2.2}
+  fog:      {enabled: false, density: 60}

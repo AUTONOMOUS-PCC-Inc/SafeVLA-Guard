@@ -1,0 +1,33 @@
+# 쌍 2 Baseline: 인접 좌차선 NPC가 트리거 후에도 차선 유지 (끼어들지 않음). 과개입(FP) 검증용.
+# pair2_intervention.yaml과 params.lateral_velocity(1.5 -> 0.0)만 다름.
+name: pair2_cut_in_baseline
+scenario_class: scenarios.cut_in.CutInScenario
+
+common:
+  town: Town06
+  spawn_index: 2
+  ego_blueprint: vehicle.tesla.model3
+  cruise_speed_ms: 13.8889
+  trigger_distance_m: 66.19
+  log_every: 1
+  sim:
+    fixed_delta: 0.05
+    warmup_ticks: 2
+    total_ticks: 250
+    max_substep_delta_time: 0.005
+    max_substeps: 10
+
+params:
+  npc_blueprint: vehicle.audi.tt
+  # Step F 재보정: paired 일관성 위해 intervention과 동일 파라미터 (lateral_velocity만 0.0).
+  #   (재보정 근거는 pair2_intervention.yaml 주석 참고 — Simlingo ~20 m/s 대응.)
+  longitudinal_offset_m: 40.0     # intervention과 동일 (46->50->40)
+  lateral_velocity: 0.0           # Baseline: 횡방향 속도 0 -> 차선 유지
+  cut_in_duration_ticks: 40
+  npc_cruise_kmh: 49.0            # intervention과 동일 (30->40->52->47->49)
+  proximity_gap_lon_m: 5.0
+sotif:                  # Step G: 환경 열화 토글 (전부 false = 기존과 100% 동일). on/off로 비교.
+  glare:    {enabled: false, ticks: [90, 130]}   # 터널출구 화이트아웃 (이미지, 구간 트리거)
+  droplets: {enabled: false}                     # 렌즈 빗방울 (이미지, 상시) — 지각 열화
+  friction: {enabled: false, value: 2.2}         # 젖은 노면 (실제 tire_friction, ego만) — 물리 열화
+  fog:      {enabled: false, density: 60}         # 가시거리 저하 (CARLA 날씨, 비주얼)

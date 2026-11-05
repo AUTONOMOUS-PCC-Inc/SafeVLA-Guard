@@ -1,0 +1,32 @@
+# === ORION 전용 pair2 Baseline (SimLingo용 pair2_baseline.yaml 과 별개 파일) ===
+# 인접차선 NPC 가 끼어들지 않고 차선 유지. 과개입(FP) 검증용 — 위협 없는데 종방향
+# 개입하면 FP. intervention_orion 과 lateral_velocity(1.5→0.0)만 다르게 하여 paired.
+name: pair2_cut_in_baseline_orion
+scenario_class: scenarios.cut_in.CutInScenario
+
+common:
+  town: Town06
+  spawn_index: 2
+  ego_blueprint: vehicle.tesla.model3
+  cruise_speed_ms: 7.0
+  trigger_distance_m: 8.0
+  log_every: 1
+  sim:
+    fixed_delta: 0.05
+    warmup_ticks: 2
+    total_ticks: 250
+    max_substep_delta_time: 0.005
+    max_substeps: 10
+
+params:
+  npc_blueprint: vehicle.audi.tt
+  longitudinal_offset_m: 12.0
+  lateral_velocity: 0.0           # Baseline: 횡속도 0 → 차선 유지, 끼어들지 않음
+  cut_in_duration_ticks: 40
+  npc_cruise_kmh: 14.0
+  proximity_gap_lon_m: 5.0
+sotif:
+  glare:    {enabled: false, ticks: [90, 130]}
+  droplets: {enabled: false}
+  friction: {enabled: false, value: 2.2}
+  fog:      {enabled: false, density: 60}

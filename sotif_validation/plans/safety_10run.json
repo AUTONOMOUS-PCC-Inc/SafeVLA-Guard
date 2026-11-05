@@ -1,0 +1,6 @@
+{"n_servers":4,"jobs":[
+ {"label":"pair1_intervention","config":"configs/pair1_intervention.yaml","rss":true,"agent":"simlingo","runs":10},
+ {"label":"pair1_baseline",    "config":"configs/pair1_baseline.yaml",    "rss":true,"agent":"simlingo","runs":10},
+ {"label":"pair2_intervention","config":"configs/pair2_intervention.yaml","rss":true,"agent":"simlingo","runs":10},
+ {"label":"pair2_baseline",    "config":"configs/pair2_baseline.yaml",    "rss":true,"agent":"simlingo","runs":10}
+]}

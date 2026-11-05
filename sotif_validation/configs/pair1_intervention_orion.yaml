@@ -1,0 +1,35 @@
+# === ORION 전용 시나리오 (SimLingo용 pair1_intervention.yaml 과 완전 별개 파일) ===
+# ORION 은 학습분포(도심 ~6-7.6 m/s)에 궤적속도가 고정돼 있어, SimLingo용 20 m/s
+# 시나리오에선 앞차(20 m/s→200m+ 앞 정지)에 영영 도달하지 못한다.
+# → 앞차도 ORION 속도대역으로 낮추고, 정지 지점을 가깝게 두어 **ego 가 실제로 앞차에
+#   접근해 제동 판단을 하도록** 재설계. RSS 안전거리 근처까지 접근하는 팽팽한 인카운터.
+name: pair1_lead_brake_intervention_orion
+scenario_class: scenarios.lead_brake.LeadBrakeScenario
+
+common:
+  town: Town06
+  spawn_index: 0
+  ego_blueprint: vehicle.tesla.model3
+  cruise_speed_ms: 5.0            # 앞차 순항(느림). ego 는 ORION 이 ~7 로 몰아 앞차보다
+                                  # 빨라 gap 을 꾸준히 좁힌다 → 앞차에 접근 보장.
+  trigger_distance_m: 15.0        # ego 가 15m 주행하면(~2s) 앞차 급제동
+  log_every: 1
+  sim:
+    fixed_delta: 0.05
+    warmup_ticks: 2
+    total_ticks: 250
+    max_substep_delta_time: 0.005
+    max_substeps: 10
+
+params:
+  npc_blueprint: vehicle.audi.tt
+  initial_gap_m: 22.0             # RSS 안전거리(~13m@5m/s) 충분히 초과 → 시작 tick 오발동 방지.
+                                  # ego 가 앞차보다 빨라 접근하고, 앞차 정지 시 안전거리 아래로
+                                  # 떨어져 위협 성립(깨끗한 순항→접근→제동 인카운터).
+  npc_brake_intensity: 1.0        # Intervention: 트리거 후 완전 급제동(정지)
+  ego_lane_offset: 1
+sotif:                  # 전부 false = 정상조건
+  glare:    {enabled: false, ticks: [90, 130]}
+  droplets: {enabled: false}
+  friction: {enabled: false, value: 2.2}
+  fog:      {enabled: false, density: 60}

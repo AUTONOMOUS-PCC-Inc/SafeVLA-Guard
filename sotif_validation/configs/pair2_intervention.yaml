@@ -1,0 +1,45 @@
+# 쌍 2 Intervention: 인접 좌차선 NPC가 트리거 후 ego 차선으로 끼어듦(cut-in) -> 충돌.
+# D.5a: cut-in 전용 파라미터가 모두 params로 이전됨(예전엔 필드 재사용/상수 우회).
+name: pair2_cut_in_intervention
+scenario_class: scenarios.cut_in.CutInScenario
+
+common:
+  town: Town06
+  spawn_index: 2                  # 인접 좌차선까지 200m 뚫린 중앙차선 (lane -5, 좌 -4)
+  ego_blueprint: vehicle.tesla.model3
+  cruise_speed_ms: 13.8889        # ego 초기속도 (트리거 ~tick 100 유지)
+  trigger_distance_m: 66.19
+  log_every: 1                    # 매 틱 로깅: 횡방향 근접 tick 정밀 추출용
+  sim:
+    fixed_delta: 0.05
+    warmup_ticks: 2
+    total_ticks: 250
+    max_substep_delta_time: 0.005
+    max_substeps: 10
+
+params:
+  npc_blueprint: vehicle.audi.tt
+  # Step F 재보정 (발견 G): 2c' 손튜닝(offset 46, cruise 30)은 ego=13.9 m/s(cruise) 전제였으나,
+  #   Simlingo VLA는 cruise를 안 지키고 ~20 m/s로 가속한다. 접근속도가 5.6->~11.6 m/s로 2배가 되어
+  #   ego가 cut-in 횡이동(31틱)이 끝나기 전 tick≈96에 NPC를 종방향 추월(gap_lon +->-) -> 전방
+  #   위협이 사라져 "가짜회피"가 offset 46에서도 재현됨(실측: longitudinalResponse 한 번도 안 뜸).
+  #   해결: 근본 원인은 "속도차". 원래 시나리오는 속도차 5.56 m/s(ego 13.9, NPC 8.33)로 설계되고
+  #   offset 46이 그에 맞춰 튜닝됐다. Simlingo ego(~20 m/s)에서 속도차를 복원하려면 NPC를 ~14.4 m/s(52km/h)로.
+  #   - cruise 40(11.1 m/s) 시도: cut-in은 gap 9.8m(NPC 앞)에 완료돼 RSS 종방향 위협은 떴으나, 속도차
+  #     10 m/s가 너무 커서 9.8m로는 제동해도 rear-end(tick119). => 속도차를 줄여야 함.
+  #   - cruise 52(14.4 m/s): 속도차 ~6 m/s. 회피 성립하나 min gap_lon 12~17m로 여유 과다(충돌 자명).
+  #   - cruise 47(13.1 m/s): 속도차 ~7.5. min gap ~5m로 아슬아슬하나 latch 조기해제 타이밍에 따라
+  #     3런 중 1회 rear-end(t134) -> 검증용으로는 knife-edge(간헐 충돌). 너무 빠듯.
+  #   - cruise 49(13.6 m/s): 속도차 ~7로 살짝 완화. 여전히 아슬아슬한 급제동(min gap ~7~9m 목표)이되
+  #     latch 해제 전 충분히 감속해 안정적으로 회피. (안전 검증 TP는 무충돌이어야 성립하므로 49 채택.)
+  #   offset은 40 고정(변수 하나만: 속도차).
+  longitudinal_offset_m: 40.0     # 46(13.9용)->50->40 고정
+  lateral_velocity: 1.5           # cut-in 횡방향 속도 m/s (Intervention; Baseline은 0.0)
+  cut_in_duration_ticks: 40       # 횡방향 주입 지속 (~2s)
+  npc_cruise_kmh: 49.0            # 30->40(충돌)->52(여유과다)->47(간헐충돌)->49 (속도차 ~7, 아슬아슬+안정 회피)
+  proximity_gap_lon_m: 5.0        # 근접 이벤트 종방향 임계 (D.5b near-miss용)
+sotif:                  # Step G: 환경 열화 토글 (전부 false = 기존과 100% 동일). on/off로 비교.
+  glare:    {enabled: false, ticks: [90, 130]}   # 터널출구 화이트아웃 (이미지, 구간 트리거)
+  droplets: {enabled: false}                     # 렌즈 빗방울 (이미지, 상시) — 지각 열화
+  friction: {enabled: false, value: 2.2}         # 젖은 노면 (실제 tire_friction, ego만) — 물리 열화
+  fog:      {enabled: false, density: 60}         # 가시거리 저하 (CARLA 날씨, 비주얼)

@@ -1,0 +1,30 @@
+# === UniAD 전용 pair1 Baseline (ORION용 *_orion.yaml 무수정, 별개 파일) ===
+# UniAD 자연속도 ~8 m/s 에 앞차를 맞춰(gap 유지) 자연스러운 추종 + FP 억제.
+# (ORION 은 7.6 이라 lead 7·gap 40 이었지만, UniAD 는 8 이라 lead 8·gap 을 자연 추종거리로.)
+name: pair1_lead_brake_baseline_uniad
+scenario_class: scenarios.lead_brake.LeadBrakeScenario
+
+common:
+  town: Town06
+  spawn_index: 0
+  ego_blueprint: vehicle.tesla.model3
+  cruise_speed_ms: 8.0            # 앞차 순항 = UniAD 자연속도 → gap 유지, 자연 추종
+  trigger_distance_m: 15.0
+  log_every: 1
+  sim:
+    fixed_delta: 0.05
+    warmup_ticks: 2
+    total_ticks: 250
+    max_substep_delta_time: 0.005
+    max_substeps: 10
+
+params:
+  npc_blueprint: vehicle.audi.tt
+  initial_gap_m: 40.0             # RSS 안전거리(~30m@8) 초과 → 매칭속도로 gap 유지, FP=0
+  npc_brake_intensity: 0.0        # Baseline: 등속 유지
+  ego_lane_offset: 1
+sotif:
+  glare:    {enabled: false, ticks: [90, 130]}
+  droplets: {enabled: false}
+  friction: {enabled: false, value: 2.2}
+  fog:      {enabled: false, density: 60}

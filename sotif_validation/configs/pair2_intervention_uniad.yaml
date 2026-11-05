@@ -1,0 +1,36 @@
+# === ORION 전용 pair2 Intervention (SimLingo용 pair2_intervention.yaml 과 별개 파일) ===
+# 인접차선 NPC 가 트리거 후 ego 차선으로 끼어듦(cut-in). ORION 자연속도(~7 m/s)에 맞춰
+# NPC 를 느리게(~3.9 m/s) 두어 ego 가 접근하고, NPC 가 가까이서 끼어들어 ego 가 급제동해야
+# 하는 위협을 만든다. 회피는 종방향 제동이라 LKA(횡 보정)와 무간섭.
+name: pair2_cut_in_intervention_uniad
+scenario_class: scenarios.cut_in.CutInScenario
+
+common:
+  town: Town06
+  spawn_index: 2
+  ego_blueprint: vehicle.tesla.model3
+  cruise_speed_ms: 7.0            # ego 초기속도 = ORION 자연대역
+  trigger_distance_m: 8.0         # ego 8m 주행(~1.1s) 후 NPC 병합 시작
+  log_every: 1
+  sim:
+    fixed_delta: 0.05
+    warmup_ticks: 2
+    total_ticks: 250
+    max_substep_delta_time: 0.005
+    max_substeps: 10
+
+params:
+  npc_blueprint: vehicle.audi.tt
+  longitudinal_offset_m: 12.0     # NPC 시작 위치(ego 앞). 아슬아슬한 회피용.
+  lateral_velocity: 1.5           # cut-in 횡속도 m/s (Intervention)
+  cut_in_duration_ticks: 40       # 병합 지속 ~2s
+  npc_cruise_kmh: 29.0            # ~8.0 m/s = UniAD 매칭(ORION은 25=6.9). 추월 유인 제거
+  npc_brake_after_cutin: 0.0
+  npc_brake_delay_ticks: 25    # 병합 후 30틱 차선내 순항(ORION 추종 유도) 뒤 완만 제동      # ★병합 완료 후 NPC 급제동(정지) → ORION 이 (pair1처럼) 정지.
+                                  # 느린앞차 추월 문제 회피. 아슬아슬 회피가 목표(min_gap 1~4m).
+  proximity_gap_lon_m: 5.0
+sotif:
+  glare:    {enabled: false, ticks: [90, 130]}
+  droplets: {enabled: false}
+  friction: {enabled: false, value: 2.2}
+  fog:      {enabled: false, density: 60}

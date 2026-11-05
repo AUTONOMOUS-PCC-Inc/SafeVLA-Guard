@@ -1,0 +1,31 @@
+# 쌍 1 Baseline: 선행차가 트리거 후에도 등속 주행 (브레이크 없음). 과개입(FP) 검증용.
+# pair1_intervention.yaml과 params.npc_brake_intensity(1.0 -> 0.0)만 다름.
+name: pair1_lead_brake_baseline
+scenario_class: scenarios.lead_brake.LeadBrakeScenario
+
+common:
+  town: Town06
+  spawn_index: 0
+  ego_blueprint: vehicle.tesla.model3
+  cruise_speed_ms: 20.0           # Step F: 13.9->20 (Simlingo 실측속도 ~20에 선행차를 맞춤;
+                                  # 13.9면 ego가 "느린 앞차"로 보고 추월/헌팅 -> baseline은 그대로 추종이 목표)
+  trigger_distance_m: 66.19
+  log_every: 1
+  sim:
+    fixed_delta: 0.05
+    warmup_ticks: 2
+    total_ticks: 250
+    max_substep_delta_time: 0.005
+    max_substeps: 10
+
+params:
+  npc_blueprint: vehicle.audi.tt
+  initial_gap_m: 85.0             # Step F: 50->85 (cruise20 RSS 안전거리 ~73m 초과 -> baseline 무개입 TN)
+  npc_brake_intensity: 0.0        # Baseline: 브레이크 안 함, 등속 유지
+  ego_lane_offset: 1              # Step F: -3(최좌측,갓길 옆)->-4로 ego+앞차 배치. Simlingo가
+                                  # -3을 피해 -4로 가는 거동 때문 -> 둘 다 -4면 차선변경 없이 추종
+sotif:                  # Step G: 환경 열화 토글 (전부 false = 기존과 100% 동일). on/off로 비교.
+  glare:    {enabled: false, ticks: [90, 130]}   # 터널출구 화이트아웃 (이미지, 구간 트리거)
+  droplets: {enabled: false}                     # 렌즈 빗방울 (이미지, 상시) — 지각 열화
+  friction: {enabled: false, value: 2.2}         # 젖은 노면 (실제 tire_friction, ego만) — 물리 열화
+  fog:      {enabled: false, density: 60}         # 가시거리 저하 (CARLA 날씨, 비주얼)

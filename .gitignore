@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 런 출력 (재생성 가능 / 대용량)
+sotif_validation/media/sotif/*
+!sotif_validation/media/sotif/.gitkeep
+*.mp4
+*.gif
+
+# 모델 가중치 · CARLA egg
+*.pth
+*.ckpt
+*.egg
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
