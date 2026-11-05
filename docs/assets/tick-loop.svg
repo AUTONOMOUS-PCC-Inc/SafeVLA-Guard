@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 330" width="1200" height="330" role="img" aria-label="One simulation tick in five stages: CARLA world tick, sense with SOTIF degradation, the agent proposes a control, the RSS supervisor accepts, restricts or fail-safe brakes it, then the control is applied and logged">
+  <defs>
+    <linearGradient id="pbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B1B33"/>
+      <stop offset="100%" stop-color="#112744"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0,1 L9,5 L0,9 z" fill="#3E6FA8"/>
+    </marker>
+    <style>
+      .t    { font-family: "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; }
+      .mono { font-family: "JetBrains Mono", "Consolas", "SF Mono", monospace; }
+      .ttl  { font-size: 14px; font-weight: 700; fill: #E9F1FD; }
+      .num  { font-size: 11px; font-weight: 700; fill: #0B1B33; }
+      .out  { font-size: 10px; fill: #8FA3BF; }
+      .cap  { font-size: 11.5px; fill: #6F87A6; }
+      .sec  { font-size: 12px; font-weight: 600; fill: #7FB2FF; letter-spacing: 2px; }
+      .k    { font-size: 11px; font-weight: 700; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="330" rx="10" fill="url(#pbg)"/>
+  <text class="t sec" x="31" y="34">ONE TICK OF runner/main_runner.py</text>
+  <text class="t cap" x="1169" y="34" text-anchor="end">synchronous mode · fixed_delta 0.05 s · 250 ticks per run</text>
+
+  <g transform="translate(31,56)">
+    <!-- 01..05 실제 main_runner.py 루프 순서 -->
+    <g>
+      <rect width="210" height="124" rx="8" fill="#12294A" stroke="#1E6FD9" stroke-opacity="0.55"/>
+      <circle cx="20" cy="22" r="11" fill="#1E6FD9"/><text class="t num" x="20" y="26" text-anchor="middle">01</text>
+      <text class="t ttl" x="40" y="26">Sense + degrade</text>
+      <g class="t mono out"><text x="14" y="54">_build_input_data()</text><text x="14" y="72">camera · IMU · GNSS</text><text x="14" y="90">fog · droplets · glare</text></g>
+      <text class="t mono out" x="14" y="112" fill="#7FB2FF">agents/sotif.py</text>
+    </g>
+    <g transform="translate(232,0)">
+      <rect width="210" height="124" rx="8" fill="#12294A" stroke="#7C3AED" stroke-opacity="0.6"/>
+      <circle cx="20" cy="22" r="11" fill="#7C3AED"/><text class="t num" x="20" y="26" text-anchor="middle" fill="#F2F7FF">02</text>
+      <text class="t ttl" x="40" y="26">Propose</text>
+      <g class="t mono out"><text x="14" y="54">agent.run_step()</text><text x="14" y="72">dummy · simlingo · orion</text><text x="14" y="90">uniad · opendrivevla</text></g>
+      <text class="t mono out" x="14" y="112" fill="#C4A3F5">untrusted control</text>
+    </g>
+    <g transform="translate(464,0)">
+      <rect width="210" height="124" rx="8" fill="#12294A" stroke="#16A34A" stroke-opacity="0.7" stroke-width="1.6"/>
+      <circle cx="20" cy="22" r="11" fill="#16A34A"/><text class="t num" x="20" y="26" text-anchor="middle">03</text>
+      <text class="t ttl" x="40" y="26">RSS judge</text>
+      <g class="t mono out"><text x="14" y="54">restrict_control()</text><text x="14" y="72">REJECT → restrictor + latch</text><text x="14" y="90">invalid → brake 0.30</text></g>
+      <text class="t mono out" x="14" y="112" fill="#6EE7A0">runner/rss_supervisor.py</text>
+    </g>
+    <g transform="translate(696,0)">
+      <rect width="210" height="124" rx="8" fill="#12294A" stroke="#1E6FD9" stroke-opacity="0.55"/>
+      <circle cx="20" cy="22" r="11" fill="#1E6FD9"/><text class="t num" x="20" y="26" text-anchor="middle">04</text>
+      <text class="t ttl" x="40" y="26">Act</text>
+      <g class="t mono out"><text x="14" y="54">ego.apply_control()</text><text x="14" y="72">scn.update(tick, world)</text></g>
+      <text class="t mono out" x="14" y="112" fill="#7FB2FF">lead_brake · cut_in NPC</text>
+    </g>
+    <g transform="translate(928,0)">
+      <rect width="210" height="124" rx="8" fill="#12294A" stroke="#1E6FD9" stroke-opacity="0.55"/>
+      <circle cx="20" cy="22" r="11" fill="#1E6FD9"/><text class="t num" x="20" y="26" text-anchor="middle">05</text>
+      <text class="t ttl" x="40" y="26">Tick + log</text>
+      <g class="t mono out"><text x="14" y="54">world.tick()</text><text x="14" y="72">RSS response → update()</text><text x="14" y="90">*.log · *.events.jsonl</text></g>
+      <text class="t mono out" x="14" y="112" fill="#7FB2FF">sotif_validation/logs/</text>
+    </g>
+
+    <g stroke="#3E6FA8" stroke-width="1.6" marker-end="url(#arr)">
+      <line x1="211" y1="62" x2="230" y2="62"/>
+      <line x1="443" y1="62" x2="462" y2="62"/>
+      <line x1="675" y1="62" x2="694" y2="62"/>
+      <line x1="907" y1="62" x2="926" y2="62"/>
+    </g>
+    <!-- 다음 틱으로 되돌아감 -->
+    <path d="M 1033 125 L 1033 146 L 105 146 L 105 127" fill="none" stroke="#3E6FA8" stroke-width="1.4"
+          stroke-dasharray="4 4" marker-end="url(#arr)"/>
+    <text class="t cap" x="569" y="162" text-anchor="middle">next tick</text>
+  </g>
+
+  <!-- 하단: 무엇을 재는가 -->
+  <g transform="translate(31,236)">
+    <rect width="1138" height="66" rx="8" fill="#0B1B33" stroke="#2B4F85"/>
+    <g transform="translate(24,28)">
+      <text class="t k" fill="#6EE7A0">collision</text>
+      <text class="t out" y="18">intervention cell · threat present</text>
+    </g>
+    <g transform="translate(300,28)">
+      <text class="t k" fill="#EAB308">false positive</text>
+      <text class="t out" y="18">baseline cell · RSS braked with no threat</text>
+    </g>
+    <g transform="translate(600,28)">
+      <text class="t k" fill="#7FB2FF">determinism</text>
+      <text class="t out" y="18">safety/control columns bit-identical across 3 fresh runs</text>
+    </g>
+    <g transform="translate(930,28)">
+      <text class="t k" fill="#C4A3F5">R157 decel</text>
+      <text class="t out" y="18">fail-safe MRM mean / peak</text>
+    </g>
+  </g>
+</svg>
