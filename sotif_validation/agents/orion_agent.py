@@ -336,6 +336,7 @@ class OrionAgent:
         steer = _safe(c.steer, -1.0, 1.0, 0.0)
         throttle = _safe(c.throttle, 0.0, 1.0, 0.0)
         brake = _safe(c.brake, 0.0, 1.0, 1.0)
+        _m_st, _m_th, _m_br = steer, throttle, brake      # [P0 기록] ORION+PID 출력
 
         # --- 5 m/s 캡 되돌리기 (SOTIF_ORION_NO_SPEED_CAP=1 일 때만) ---
         # 캡은 "speed>5 이면 throttle=0" 이므로, 캡 이전 스로틀이 양수인데 지금 0 이고
@@ -350,6 +351,7 @@ class OrionAgent:
             throttle = min(_last["throttle"], 0.75)
             brake = 0.0
             _uncapped = True
+        _g_th, _g_br = throttle, brake                    # [P0 기록] 속도 knob(NOCAP) 후
         # --- 차선 유지 보조 LKA (SOTIF_ORION_LKA=1 일 때만) ---------------
         # ORION+PID 스택엔 차선중앙 복원 기능이 없다(PID 조향이 "더 작은 각"인 ORION
         # 직진을 택해 route 보정을 무시 → 헤딩오차 누적으로 표류). CARLA 맵에서 현재
@@ -357,6 +359,7 @@ class OrionAgent:
         # 스로틀·브레이크(속도·위협반응)는 손대지 않아 속도 분석과 완전 분리된다.
         # ⚠️ 조향이 순수 ORION 이 아니게 되므로 논문에 "기하 LKA 부가"로 명시할 것.
         _lat = _head = 0.0
+        _corr, _lks_ok = 0.0, 0                           # [P0 기록] LKA 보정량
         if os.environ.get("SOTIF_ORION_LKA") == "1":
             try:
                 tf = self._ego.get_transform()
@@ -375,6 +378,7 @@ class OrionAgent:
                 corr = -(k_lat * _lat + k_head * _head)
                 corr = max(-0.4, min(0.4, corr))
                 steer = _safe(steer + corr, -1.0, 1.0, steer)
+                _corr, _lks_ok = corr, 1                  # [P0 기록]
             except Exception as e:
                 if tick < 3:
                     print(f"[orion] LKA 실패: {e}", flush=True)
@@ -384,6 +388,11 @@ class OrionAgent:
             print(f"[orion] t={tick:3d} steer={steer:+.3f} thr={throttle:.2f} br={brake:.2f} "
                   f"v={float(_v):.1f} des={_des:.1f}{' UNCAP' if _uncapped else ''}{_lka}",
                   flush=True)
+        # [P0 기록] 제어값 계산이 끝난 뒤 값만 남긴다 (반환값에 영향 없음)
+        self.sotif_trace = {"model_steer": _m_st, "model_throttle": _m_th, "model_brake": _m_br,
+                            "post_gov_throttle": _g_th, "post_gov_brake": _g_br,
+                            "lks_corr_steer": _corr, "lks_ok": _lks_ok, "post_lks_steer": steer,
+                            "orion_uncapped": int(_uncapped)}
         return carla.VehicleControl(steer=steer, throttle=throttle, brake=brake)
 
     def cleanup(self):

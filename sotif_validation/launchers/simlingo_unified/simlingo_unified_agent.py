@@ -50,6 +50,7 @@ class SimlingoUnifiedAgent(_BaseSimlingo):
     def run_step(self, input_data, tick):
         ctrl = super().run_step(input_data, tick)        # SimLingo 원본 제어
         steer, throttle, brake = ctrl.steer, ctrl.throttle, ctrl.brake
+        _m_st, _m_th, _m_br = steer, throttle, brake      # [P0 기록] 모델 출력
 
         # 현재 ego 속도
         try:
@@ -64,8 +65,10 @@ class SimlingoUnifiedAgent(_BaseSimlingo):
             brake = max(brake, 0.4)
         elif spd > TARGET_MS:
             throttle = 0.0            # coast down (throttle 차단)
+        _g_th, _g_br = throttle, brake                    # [P0 기록] governor 후
 
         # --- (2) LKA: ORION과 동일 기하 보정 (steer에만) ---
+        _corr, _lks_ok = 0.0, 0                           # [P0 기록] LKA 보정량
         try:
             tf = self._ego.get_transform()
             wp = self._world.get_map().get_waypoint(
@@ -77,13 +80,21 @@ class SimlingoUnifiedAgent(_BaseSimlingo):
             corr = -(LKA_K_LAT * lat + LKA_K_HEAD * head)
             corr = max(-LKA_CLIP, min(LKA_CLIP, corr))
             steer = max(-1.0, min(1.0, steer + corr))
+            _corr, _lks_ok = corr, 1                      # [P0 기록]
         except Exception:
             pass
 
+        # [P0 기록] 제어값 계산이 끝난 뒤 값만 남긴다 (반환값에 영향 없음)
+        self.sotif_trace = {"model_steer": _m_st, "model_throttle": _m_th, "model_brake": _m_br,
+                            "post_gov_throttle": _g_th, "post_gov_brake": _g_br,
+                            "lks_corr_steer": _corr, "lks_ok": _lks_ok, "post_lks_steer": steer}
         return carla.VehicleControl(steer=steer, throttle=throttle, brake=brake)
 
 
 # ===== 몽키패치: import 만으로 적용 (기존 파일 무수정) =====
+SimlingoUnifiedAgent.sotif_meta = {"launcher": "simlingo_unified", "governor_target_ms": TARGET_MS,
+                                   "governor_hard_ms": HARD_MS, "lka_k_lat": LKA_K_LAT,
+                                   "lka_k_head": LKA_K_HEAD, "lka_clip": LKA_CLIP}   # [P0 기록]
 _sa.SimlingoAgent = SimlingoUnifiedAgent
 print("[unified] SimLingo → ORION환경 통일 적용: "
       "governor(TARGET=%.1f HARD=%.1f m/s) + LKA(k_lat=%.2f k_head=%.2f)"
