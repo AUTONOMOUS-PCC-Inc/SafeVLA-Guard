@@ -1,0 +1,27 @@
+--- a/LibCarla/source/carla/rss/RssSensor.cpp
++++ b/LibCarla/source/carla/rss/RssSensor.cpp
+@@ -5,6 +5,8 @@
+ 
+ #include "carla/rss/RssSensor.h"
+ 
++#include <cstdio>  // RSSDIAG
++
+ #include <ad/map/access/Operation.hpp>
+ #include <ad/rss/state/ProperResponse.hpp>
+ #include <ad/rss/world/Velocity.hpp>
+@@ -62,9 +64,15 @@
+ 
+   // get maximum steering angle
+   float max_steer_angle_deg = 0.f;
++  int rssdiag_n = 0;  // RSSDIAG (diagnostic build only)
+   for (auto const &wheel : vehicle->GetPhysicsControl().GetWheels()) {
++    if (rssdiag_n < 16) {
++      std::fprintf(stderr, "RSSDIAG wheel %d max_steer_angle=%.9g\n", rssdiag_n, static_cast<double>(wheel.max_steer_angle));
++    }
++    ++rssdiag_n;
+     max_steer_angle_deg = std::max(max_steer_angle_deg, wheel.max_steer_angle);
+   }
++  std::fprintf(stderr, "RSSDIAG listen n_wheels=%d max_steer_angle_deg=%.9g\n", rssdiag_n, static_cast<double>(max_steer_angle_deg));
+   auto max_steering_angle = max_steer_angle_deg * static_cast<float>(M_PI) / 180.0f;
+ 
+   auto map = GetWorld().GetMap();

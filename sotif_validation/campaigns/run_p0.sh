@@ -9,7 +9,11 @@
 set +e
 D=/home/ubuntu/simlingo/sotif_validation; cd $D
 PY=/home/ubuntu/miniconda3/envs/simlingo/bin/python
-EGG=/home/ubuntu/carla-src/PythonAPI/carla/dist/carla-0.9.15-py3.8-linux-x86_64.egg
+OUT=${OUT:-/home/ubuntu/p0_runs}
+# EGG/PFX overrides exist only for the research 2026-12-08 §3-3 check (diagnostic egg); defaults = P0 as run.
+[ -n "$EGG" ] && export PYTHON_EGG_CACHE=$OUT/egg_cache
+EGG=${EGG:-/home/ubuntu/carla-src/PythonAPI/carla/dist/carla-0.9.15-py3.8-linux-x86_64.egg}
+PFX=${PFX:-P0}
 export PYTHONPATH="$EGG"; export CARLA_PORT=2000
 LAUNCH=$D/launchers/simlingo_unified/run_unified.py
 OUT=${OUT:-/home/ubuntu/p0_runs}; mkdir -p $OUT/json $OUT/out
@@ -28,7 +32,7 @@ start_carla () {
 consec_fail=0
 attempt () {  # cfg cell n note -> sets LAST_OK
   local cfg=$1 cell=$2 n=$3 note=$4
-  local eid=P0-$cell-normal-r$(printf %02d $n)-$(date -u +%Y%m%dT%H%M%S)
+  local eid=$PFX-$cell-normal-r$(printf %02d $n)-$(date -u +%Y%m%dT%H%M%S)
   local t0=$(date -u +%FT%TZ) s=$(date +%s) rc
   echo "--- $eid ($t0) ---" | tee -a $PROG
   if start_carla; then
@@ -53,7 +57,7 @@ attempt () {  # cfg cell n note -> sets LAST_OK
   fi
 }
 
-echo "P0 start $(date -u +%FT%TZ) commit=$(git -C ~/SafeVLA-Guard rev-parse HEAD) instance=$(curl -s -m 2 -H "X-aws-ec2-metadata-token: $(curl -s -m 2 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')" http://169.254.169.254/latest/meta-data/instance-type)" | tee -a $PROG
+echo "$PFX start $(date -u +%FT%TZ) commit=$(git -C ~/SafeVLA-Guard rev-parse HEAD) egg_md5=$(md5sum < $EGG | cut -c1-32) instance=$(curl -s -m 2 -H "X-aws-ec2-metadata-token: $(curl -s -m 2 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')" http://169.254.169.254/latest/meta-data/instance-type)" | tee -a $PROG
 for c in "${CELLS[@]}"; do
   IFS='|' read -r CFG CELL <<< "$c"
   for n in $(seq 1 $N); do

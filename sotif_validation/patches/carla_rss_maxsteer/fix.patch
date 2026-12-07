@@ -1,0 +1,12 @@
+--- a/LibCarla/source/carla/rss/RssSensor.cpp
++++ b/LibCarla/source/carla/rss/RssSensor.cpp
+@@ -62,7 +62,8 @@
+ 
+   // get maximum steering angle
+   float max_steer_angle_deg = 0.f;
+-  for (auto const &wheel : vehicle->GetPhysicsControl().GetWheels()) {
++  const auto physics_control = vehicle->GetPhysicsControl();
++  for (auto const &wheel : physics_control.GetWheels()) {
+     max_steer_angle_deg = std::max(max_steer_angle_deg, wheel.max_steer_angle);
+   }
+   auto max_steering_angle = max_steer_angle_deg * static_cast<float>(M_PI) / 180.0f;
