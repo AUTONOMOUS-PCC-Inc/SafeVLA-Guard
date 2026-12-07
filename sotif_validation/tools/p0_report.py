@@ -126,7 +126,7 @@ def main():
                 tot[c] = nan[c] = 0
             for rw in rows:
                 tot[c] += 1
-                nan[c] += rw[i] in ("nan", "NA", "None")
+                nan[c] += rw[i] in ("nan", "NA")   # "None" is a valid RSS response value
     write_csv(os.path.join(a.out, "p0_nan_ratio.csv"), ["column", "cells", "nan_or_na", "ratio"],
               [{"column": c, "cells": tot[c], "nan_or_na": nan[c],
                 "ratio": "%.4f" % (nan[c] / tot[c] if tot[c] else 0)} for c in order])
