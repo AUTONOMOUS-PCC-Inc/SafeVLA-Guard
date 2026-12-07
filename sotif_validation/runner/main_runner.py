@@ -180,6 +180,14 @@ def _spawn_agent_sensors(world, ego, sensor_specs):
     return sensors, buckets
 
 
+def _copy_control(c):
+    """Field-by-field copy of a carla.VehicleControl. monitor-only hands the supervisor a copy so
+    that nothing it does (even an in-place edit) can reach the control applied to the vehicle."""
+    return carla.VehicleControl(throttle=c.throttle, steer=c.steer, brake=c.brake,
+                                hand_brake=c.hand_brake, reverse=c.reverse,
+                                manual_gear_shift=c.manual_gear_shift, gear=c.gear)
+
+
 def _build_input_data(buckets, ego, frame_counter):
     """Leaderboard-format dict {sensor_id: (frame, data)}. Real sensors come
     from buckets (latest callback); the speedometer pseudo-sensor is
@@ -190,11 +198,17 @@ def _build_input_data(buckets, ego, frame_counter):
 
 
 def _make_agent(agent_type, world, ego, simlingo_ckpt=None, simlingo_save_path=None,
-                sotif=None):
+                sotif=None, replay_log=None, replay_source="proposed", replay_extra_warmup=10):
     """Agent factory. 'dummy' is the Step E reference; 'simlingo' wraps
     team_code.agent_simlingo.LingoAgent via the SimlingoAgent adapter."""
     if agent_type == "dummy":
         return DummyStraightAgent(throttle=0.5)
+    if agent_type == "replay":
+        # E4: feed a recorded control sequence back, no model in the loop (harness-only variance).
+        if not replay_log:
+            raise ValueError("--agent replay requires --replay-log")
+        from replay_agent import ReplayAgent
+        return ReplayAgent(replay_log, source=replay_source, extra_warmup=replay_extra_warmup)
     if agent_type == "simlingo":
         from simlingo_agent import SimlingoAgent  # late import: heavy deps
         return SimlingoAgent(world, ego, ckpt_path=simlingo_ckpt,
@@ -216,14 +230,24 @@ def _make_agent(agent_type, world, ego, simlingo_ckpt=None, simlingo_save_path=N
         # 'uniad' env 에서 실행하고, odvla_server.py 가 'odvla' env 로 먼저 떠 있어야 한다.
         from opendrivevla_agent import OpenDriveVLAAgent  # late import: heavy deps
         return OpenDriveVLAAgent(world, ego, sotif=sotif)
-    raise ValueError("unknown --agent: %r (expected dummy|simlingo|orion|uniad|opendrivevla)"
+    raise ValueError("unknown --agent: %r (expected dummy|replay|simlingo|orion|uniad|opendrivevla)"
                      % agent_type)
 
 
 def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=None,
              failsafe_brake=0.5, latch_enabled=True,
              agent_type="dummy", simlingo_ckpt=None, simlingo_save_path=None,
-             spectator_follow=False):
+             spectator_follow=False, monitor_only=False, log_proposed=False,
+             replay_log=None, replay_source="proposed", replay_extra_warmup=10):
+    # monitor_only: the RSS supervisor runs in full (sensor, verdicts, latch, fail-safe
+    #   decision, events) but its output is NOT applied -- the agent's own control reaches
+    #   the vehicle. Gives the pre-mitigation collision rate without losing the RSS record.
+    #   Requires use_rss=True. Note: latch/fail-safe state still evolves from the supervisor's
+    #   own would-be decisions, so "sup_*" columns are the counterfactual supervisor command.
+    # log_proposed: also log the agent's pre-supervisor control (proposed_*) and the
+    #   supervisor's command (sup_*, decision source) -- needed for a fixed-action replay.
+    if monitor_only and not use_rss:
+        raise ValueError("monitor_only requires use_rss=True")
     mp = world.get_map()
     scn = ScenarioCls(world, cfg)
     ego = scn._initialize_actors()
@@ -245,7 +269,8 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
     agent = _make_agent(agent_type, world, ego,
                         simlingo_ckpt=simlingo_ckpt,
                         simlingo_save_path=simlingo_save_path,
-                        sotif=sot)
+                        sotif=sot, replay_log=replay_log, replay_source=replay_source,
+                        replay_extra_warmup=replay_extra_warmup)
     # Spawn the agent's requested sensors only if it exposes a sensor spec
     # (Simlingo path); dummy needs none. Owned by run_once and torn down in
     # the finally block BEFORE ego.destroy (same lifetime rule as RssSensor).
@@ -275,7 +300,7 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
         # when agent sensors exist so their buckets are populated by tick 0.
         # Ego is stationary until set_target_velocity below, so extra ticks
         # do not change trigger_distance_m timing.
-        extra_warmup = 10 if agent_sensors else 0
+        extra_warmup = 10 if agent_sensors else getattr(agent, "extra_warmup", 0)  # replay: match source run
         for _ in range(cfg.common.sim.warmup_ticks + extra_warmup):
             world.tick()
         f = ego.get_transform().get_forward_vector()
@@ -291,6 +316,8 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
             # populated before this first call.
             input_data = _build_input_data(sensor_buckets, ego, tick)
             base_control = agent.run_step(input_data, tick)
+            # snapshot of the agent's output BEFORE the supervisor touches it (proposed_* source)
+            proposed = (base_control.throttle, base_control.brake, base_control.steer)
             if spectator is not None:
                 tf = ego.get_transform()
                 fwd = tf.get_forward_vector()
@@ -300,8 +327,11 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
                 cam_rot = carla.Rotation(pitch=-15.0, yaw=tf.rotation.yaw, roll=0.0)
                 spectator.set_transform(carla.Transform(cam_loc, cam_rot))
             if supervisor is not None:                       # 2c: supervisor overrides dummy
-                final_control, _src = supervisor.restrict_control(base_control, tick)
+                sup_control, _src = supervisor.restrict_control(
+                    _copy_control(base_control) if monitor_only else base_control, tick)
+                final_control = base_control if monitor_only else sup_control
             else:
+                sup_control, _src = None, None
                 final_control = base_control
             ego.apply_control(final_control)
             scn.update(tick, world)
@@ -325,6 +355,15 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
                     row["applied_throttle"] = final_control.throttle
                     row["applied_brake"] = final_control.brake
                     row["applied_steer"] = final_control.steer
+                    if monitor_only or log_proposed:          # appended last: existing columns unchanged
+                        row["proposed_throttle"], row["proposed_brake"], row["proposed_steer"] = proposed
+                        row["sup_throttle"] = sup_control.throttle
+                        row["sup_brake"] = sup_control.brake
+                        row["sup_steer"] = sup_control.steer
+                        # independent check: the control CARLA reports for the ego after the tick
+                        vc = ego.get_control()
+                        row["veh_throttle"], row["veh_brake"], row["veh_steer"] = (
+                            vc.throttle, vc.brake, vc.steer)
                 log.append(row)
                 if verbose:
                     extra = {k: row[k] for k in row if k not in BASE_COLS and k != "tick"}
@@ -406,13 +445,29 @@ def main():
     ap.add_argument("--config", required=True)
     ap.add_argument("--run-id", type=int, required=True)
     ap.add_argument("--rss", action="store_true", help="enable RSS supervisor (sense+log only)")
+    ap.add_argument("--monitor-only", action="store_true",
+                    help="run the RSS supervisor in full but do NOT apply its output (agent control "
+                         "goes to the vehicle); implies --rss. Pre-mitigation baseline with the RSS "
+                         "record intact. Adds proposed_*/sup_* columns; log name gets '.monitoronly'.")
+    ap.add_argument("--log-proposed", action="store_true",
+                    help="with --rss: also log the agent's pre-supervisor control (proposed_*) and "
+                         "the supervisor command (sup_*) per tick (for fixed-action replay)")
     ap.add_argument("--fault-tick", type=int, default=None,
                     help="force-invalid fail-safe at this tick (fault-injection test)")
     ap.add_argument("--failsafe-brake", type=float, default=0.30,
                     help="fail-safe MRM brake pedal; 0.30 -> mean decel 3.36 m/s2 (R157 MRM <=4.0)")
     ap.add_argument("--no-latch", action="store_true",
                     help="ablation: disable brake-to-standstill latch (live RssRestrictor each tick)")
-    ap.add_argument("--agent", choices=("dummy", "simlingo", "orion", "uniad", "opendrivevla"), default="dummy",
+    ap.add_argument("--replay-log", default=None,
+                    help="with --agent replay: a main_runner log (log_every=1) whose recorded per-tick "
+                         "control is fed back (use a log made with --monitor-only/--log-proposed)")
+    ap.add_argument("--replay-source", choices=("proposed", "applied"), default="proposed",
+                    help="which recorded control to replay: proposed (agent, pre-supervisor; default) "
+                         "or applied (post-supervisor; replay with the supervisor OFF)")
+    ap.add_argument("--replay-extra-warmup", type=int, default=10,
+                    help="with --agent replay: extra warmup ticks before tick 0. Must equal the SOURCE "
+                         "run's: 10 for sensor agents (simlingo/orion/uniad), 0 for a dummy-agent source")
+    ap.add_argument("--agent", choices=("dummy", "replay", "simlingo", "orion", "uniad", "opendrivevla"), default="dummy",
                     help="candidate driver: dummy (Step E baseline) / simlingo (VLA) / "
                          "orion (2nd VLM; 'orion' env) / uniad (non-VLM E2E; 'uniad' env) / "
                          "opendrivevla (VLA on UniAD queries; 'uniad' env + odvla_server.py)")
@@ -433,6 +488,12 @@ def main():
     ap.add_argument("--tag", type=str, default=None, help="suffix appended to output base name (self-describing logs)")
     ap.add_argument("--result-json", type=str, default=None, help="write a machine-readable result summary here")
     args = ap.parse_args()
+    if args.monitor_only:
+        args.rss = True                                   # monitor-only needs the supervisor running
+    if args.log_proposed and not args.rss:
+        ap.error("--log-proposed requires --rss")
+    if args.agent == "replay" and not args.replay_log:
+        ap.error("--agent replay requires --replay-log")
 
     cfg = load_cfg(args.config)
     # SOTIF condition from CLI overrides the config's sotif block (for sweeps).
@@ -462,12 +523,16 @@ def main():
                    agent_type=args.agent,
                    simlingo_ckpt=args.simlingo_ckpt,
                    simlingo_save_path=args.simlingo_save_path,
-                   spectator_follow=args.spectator_follow)
+                   spectator_follow=args.spectator_follow,
+                   monitor_only=args.monitor_only, log_proposed=args.log_proposed,
+                   replay_log=args.replay_log, replay_source=args.replay_source,
+                   replay_extra_warmup=args.replay_extra_warmup)
     wall = time.time() - t0
 
     os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
     cols = list(res["log"][0].keys())
     base = (cfg.name + (".rss" if args.rss else "")
+            + (".monitoronly" if args.monitor_only else "")
             + ("" if args.fault_tick is None else ".fault%d" % args.fault_tick)
             + (".nolatch" if args.no_latch else "")
             + ("" if args.agent == "dummy" else (".%s" % args.agent))
@@ -481,7 +546,10 @@ def main():
                     res.get("rss_first_valid_tick"), wall))
         fh.write("# columns: " + " ".join(cols) + "\n")
         for row in res["log"]:
-            fh.write(" ".join("%.6f" % row[k] if isinstance(row[k], float) else str(row[k])
+            # proposed_*/sup_*/veh_* are written at full precision so a replay reproduces the exact
+            # float32 control values (everything else keeps the legacy %.6f format)
+            fh.write(" ".join(("%.17g" if k.startswith(("proposed_", "sup_", "veh_")) else "%.6f") % row[k]
+                              if isinstance(row[k], float) else str(row[k])
                               for k in cols) + "\n")
     with open(os.path.join(ROOT, "logs", "%s.r%d.events.jsonl" % (base, args.run_id)), "w") as fh:
         for ev in res.get("events", []):
@@ -503,9 +571,26 @@ def main():
         evs = res.get("events", [])
         long_unsafe = [e for e in evs if e["name"] == "rss_to_unsafe"
                        and e.get("data", {}).get("longitudinalResponse", "None") != "None"]
+        any_unsafe = [e for e in evs if e["name"] == "rss_to_unsafe"]   # incl. lateral-only verdicts
+        # Tick-based count of RSS "unsafe" verdicts (isSafe == False on a valid response; lateral-only
+        # included). The rss_to_unsafe EVENT misses two cases -- the first valid verdict is already
+        # unsafe (rss_supervisor.update: _prev_unsafe is None on its first call), and a safe->unsafe
+        # change on a fail-safe (stale) tick -- so unsafe_any is taken from the per-tick column.
+        unsafe_ticks = [r["tick"] for r in rows if r.get("rss_unsafe") == 1.0]
+        fvt = res.get("rss_first_valid_tick")
+        fv_row = next((r for r in rows if r["tick"] == fvt), None) if fvt is not None else None
         result = {"run_id": args.run_id, "base": base, "config": cfg.name,
-                  "rss": bool(args.rss), "tag": args.tag, "carla_port": args.carla_port,
+                  "rss": bool(args.rss), "monitor_only": bool(args.monitor_only),
+                  "tag": args.tag, "carla_port": args.carla_port,
                   "collision": bool(c["hit"]), "collision_tick": c["tick"],
+                  # in monitor-only runs "intervention" = WOULD-have-intervened (never applied)
+                  "unsafe_any": bool(unsafe_ticks),
+                  "unsafe_any_tick": (unsafe_ticks[0] if unsafe_ticks else None),
+                  "n_unsafe_ticks": len(unsafe_ticks),
+                  "first_valid_unsafe": (bool(fv_row.get("rss_unsafe") == 1.0) if fv_row else None),
+                  # legacy event-based flag kept for comparison with earlier campaigns
+                  "unsafe_any_event": bool(any_unsafe),
+                  "n_rss_to_unsafe_events": len(any_unsafe),
                   "intervention": bool(long_unsafe),
                   "intervention_tick": (long_unsafe[0]["tick"] if long_unsafe else None),
                   "n_long_unsafe": len(long_unsafe),
@@ -513,6 +598,10 @@ def main():
                   "peak_decel": round(max(decels), 2) if decels else 0.0,
                   "mean_decel": round(sum(braking) / len(braking), 2) if braking else 0.0,
                   "trigger_tick": res["trigger_tick"], "wall": round(wall, 1)}
+        if args.agent == "replay":
+            result.update(replay_log=os.path.abspath(args.replay_log),
+                          replay_source=args.replay_source,
+                          replay_extra_warmup=args.replay_extra_warmup)
         with open(args.result_json, "w") as fh:
             json.dump(result, fh)
 
