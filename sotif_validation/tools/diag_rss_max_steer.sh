@@ -11,7 +11,7 @@ OUT=${OUT:-/home/ubuntu/diag_rss_max_steer}; mkdir -p $OUT/out
 N_BASE=${N_BASE:-50}; N_TICK=${N_TICK:-20}
 start_carla () { pkill -9 -f CarlaUE4 2>/dev/null; sleep 4
   ( cd ~/software/carla0915 && ./CarlaUE4.sh -carla-rpc-port=2000 -quality-level=Epic -RenderOffScreen > $OUT/carla.log 2>&1 & )
-  for i in $(seq 1 90); do $PY -c "import carla; carla.Client('localhost',2000).get_server_version()" 2>/dev/null && return 0; sleep 2; done; return 1; }
+  for _w in $(seq 1 90); do $PY -c "import carla; carla.Client('localhost',2000).get_server_version()" 2>/dev/null && return 0; sleep 2; done; return 1; }
 [ -f $OUT/diag_results.tsv ] || printf 'iter\ttick_before_rss\tstart_utc\texit\tout_of_range_lines\tscene_no_valid_lines\tdiag_json\n' > $OUT/diag_results.tsv
 echo "diag start $(date -u +%FT%TZ) commit=$(git -C ~/SafeVLA-Guard rev-parse --short HEAD)" | tee -a $OUT/progress.log
 run () { local i=$1 tb=$2; local t0=$(date -u +%FT%TZ) f=$OUT/out/iter$(printf %03d $i)_tb$tb.out
