@@ -24,12 +24,16 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "agents"))
 from dummy_straight_agent import DummyStraightAgent  # noqa: E402
 from rss_supervisor import RssSupervisor  # noqa: E402  (runner/ is on sys.path)
+import p0_trace  # noqa: E402  P0 instrumentation (observation only)
 
 TOL = 1e-4
 # D.5b: log columns are dynamic. Common columns below are always logged; each scenario
 # adds its own via extra_scalar_metrics() (e.g. cut_in -> gap_lat). lane_drift is kept as a
 # common confound metric (ego steer=0 drift). Raw yaw columns (D-1) were dropped since
 # gap_lat now comes from the scenario hook.
+# control-value columns written at full precision (bit-exact float32 round trip)
+FULL_PRECISION = ("proposed_", "sup_", "veh_", "rss_restrict_", "model_", "post_gov_", "post_lks_",
+                  "lks_corr_")
 BASE_COLS = ["ego_x", "ego_y", "ego_v", "lead_x", "lead_y", "lead_v", "gap_lon", "lane_drift"]
 
 
@@ -238,7 +242,11 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
              failsafe_brake=0.5, latch_enabled=True,
              agent_type="dummy", simlingo_ckpt=None, simlingo_save_path=None,
              spectator_follow=False, monitor_only=False, log_proposed=False,
-             replay_log=None, replay_source="proposed", replay_extra_warmup=10):
+             replay_log=None, replay_source="proposed", replay_extra_warmup=10,
+             trace=True, execution_id=None, supervisor_mode="off", sidecar_path=None,
+             header_extra=None):
+    # trace (P0, observation only): append the 11-10 instruction columns to every logged row,
+    #   and with a supervisor write the per-tick ad_rss sidecar (gzip JSONL) to sidecar_path.
     # monitor_only: the RSS supervisor runs in full (sensor, verdicts, latch, fail-safe
     #   decision, events) but its output is NOT applied -- the agent's own control reaches
     #   the vehicle. Gives the pre-mitigation collision rate without losing the RSS record.
@@ -293,6 +301,12 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
     col.listen(on_collision)
 
     log, events, tick99 = [], [], None
+    trace_meta, sidecar = None, None
+    if trace:
+        trace_meta = p0_trace.header_meta(execution_id, supervisor_mode, agent, scn.npcs,
+                                          supervisor, header_extra)
+        if supervisor is not None and sidecar_path:
+            sidecar = p0_trace.RssSidecar(sidecar_path, trace_meta)
     try:
         # Sensor warmup. Real CARLA sensors miss data on the first ~few ticks
         # (CARLA convention; leaderboard uses 10). cfg.warmup_ticks (2) is the
@@ -343,6 +357,8 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
                 supervisor.fetch_response(tick)
                 supervisor.update(tick)
                 events.extend(supervisor.events())           # rss_to_* / fail_safe_*
+                if sidecar is not None:                      # P0: full ad_rss structures, every tick
+                    sidecar.write(tick, world.get_snapshot().timestamp.elapsed_seconds, supervisor)
             events.extend(scn.extra_events(tick))            # hook: per-tick events
             if tick % cfg.common.log_every == 0:
                 el, ll = ego.get_location(), lead.get_location()
@@ -364,6 +380,10 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
                         vc = ego.get_control()
                         row["veh_throttle"], row["veh_brake"], row["veh_steer"] = (
                             vc.throttle, vc.brake, vc.steer)
+                if trace:                                    # P0 columns, appended after all others
+                    row.update(p0_trace.tick_columns(
+                        tick, execution_id, world, ego, scn.npcs, agent, supervisor, sup_control,
+                        _src, collision, row["gap_lon"], row["lane_drift"]))
                 log.append(row)
                 if verbose:
                     extra = {k: row[k] for k in row if k not in BASE_COLS and k != "tick"}
@@ -374,9 +394,12 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
             events.append({"name": "collision", "tick": collision["tick"],
                            "data": {"other": collision["other"]}})
         return {"log": log, "events": events, "collision": dict(collision), "tick99_kmh": tick99,
+                "trace_meta": trace_meta,
                 "trigger_tick": scn.trigger_tick,
                 "rss_first_valid_tick": supervisor.first_valid_tick if supervisor else None}
     finally:
+        if sidecar is not None:
+            sidecar.close()
         col.stop()
         col.destroy()
         if supervisor is not None:
@@ -467,6 +490,11 @@ def main():
     ap.add_argument("--replay-extra-warmup", type=int, default=10,
                     help="with --agent replay: extra warmup ticks before tick 0. Must equal the SOURCE "
                          "run's: 10 for sensor agents (simlingo/orion/uniad), 0 for a dummy-agent source")
+    ap.add_argument("--execution-id", type=str, default=None,
+                    help="unique run key written to the log file name, the log header, a per-tick "
+                         "column, the RSS sidecar and the result JSON (default: generated)")
+    ap.add_argument("--no-trace", action="store_true",
+                    help="disable the P0 instrumentation columns and the RSS sidecar")
     ap.add_argument("--agent", choices=("dummy", "replay", "simlingo", "orion", "uniad", "opendrivevla"), default="dummy",
                     help="candidate driver: dummy (Step E baseline) / simlingo (VLA) / "
                          "orion (2nd VLM; 'orion' env) / uniad (non-VLM E2E; 'uniad' env) / "
@@ -516,6 +544,20 @@ def main():
     s.max_substeps = cfg.common.sim.max_substeps
     world.apply_settings(s)
 
+    base = (cfg.name + (".rss" if args.rss else "")
+            + (".monitoronly" if args.monitor_only else "")
+            + ("" if args.fault_tick is None else ".fault%d" % args.fault_tick)
+            + (".nolatch" if args.no_latch else "")
+            + ("" if args.agent == "dummy" else (".%s" % args.agent))
+            + ("" if not args.tag else (".%s" % args.tag)))
+    supervisor_mode = "monitor_only" if args.monitor_only else ("active" if args.rss else "off")
+    execution_id = args.execution_id or "%s-r%02d-%s" % (
+        cfg.name, args.run_id, datetime.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ"))
+    if execution_id not in base:                          # file name always carries the id
+        base += "." + execution_id
+    os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+    sidecar_path = os.path.join(ROOT, "logs", "%s.r%d.rss.jsonl.gz" % (base, args.run_id))
+    started_utc = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
     t0 = time.time()
     res = run_once(world, cfg, ScenarioCls, verbose=False, use_rss=args.rss,
                    fault_tick=args.fault_tick, failsafe_brake=args.failsafe_brake,
@@ -526,17 +568,15 @@ def main():
                    spectator_follow=args.spectator_follow,
                    monitor_only=args.monitor_only, log_proposed=args.log_proposed,
                    replay_log=args.replay_log, replay_source=args.replay_source,
-                   replay_extra_warmup=args.replay_extra_warmup)
+                   replay_extra_warmup=args.replay_extra_warmup,
+                   trace=not args.no_trace, execution_id=execution_id,
+                   supervisor_mode=supervisor_mode, sidecar_path=sidecar_path,
+                   header_extra={"config": cfg.name, "run_id": args.run_id, "agent": args.agent,
+                                 "tag": args.tag, "started_utc": started_utc})
     wall = time.time() - t0
 
     os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
     cols = list(res["log"][0].keys())
-    base = (cfg.name + (".rss" if args.rss else "")
-            + (".monitoronly" if args.monitor_only else "")
-            + ("" if args.fault_tick is None else ".fault%d" % args.fault_tick)
-            + (".nolatch" if args.no_latch else "")
-            + ("" if args.agent == "dummy" else (".%s" % args.agent))
-            + ("" if not args.tag else (".%s" % args.tag)))
     logf = os.path.join(ROOT, "logs", "%s.r%d.log" % (base, args.run_id))
     c = res["collision"]
     with open(logf, "w") as fh:
@@ -544,11 +584,13 @@ def main():
                  "rss_first_valid=%s wall=%.2f\n"
                  % (args.run_id, res["trigger_tick"], c["hit"], c["tick"], res["tick99_kmh"],
                     res.get("rss_first_valid_tick"), wall))
+        if res.get("trace_meta"):
+            fh.write("# meta: " + json.dumps(res["trace_meta"], ensure_ascii=False) + "\n")
         fh.write("# columns: " + " ".join(cols) + "\n")
         for row in res["log"]:
             # proposed_*/sup_*/veh_* are written at full precision so a replay reproduces the exact
             # float32 control values (everything else keeps the legacy %.6f format)
-            fh.write(" ".join(("%.17g" if k.startswith(("proposed_", "sup_", "veh_")) else "%.6f") % row[k]
+            fh.write(" ".join(("%.17g" if k.startswith(FULL_PRECISION) else "%.6f") % row[k]
                               if isinstance(row[k], float) else str(row[k])
                               for k in cols) + "\n")
     with open(os.path.join(ROOT, "logs", "%s.r%d.events.jsonl" % (base, args.run_id)), "w") as fh:
@@ -580,6 +622,9 @@ def main():
         fvt = res.get("rss_first_valid_tick")
         fv_row = next((r for r in rows if r["tick"] == fvt), None) if fvt is not None else None
         result = {"run_id": args.run_id, "base": base, "config": cfg.name,
+                  "execution_id": execution_id, "supervisor_mode": supervisor_mode,
+                  "started_utc": started_utc,
+                  "rss_sidecar": (sidecar_path if (args.rss and not args.no_trace) else None),
                   "rss": bool(args.rss), "monitor_only": bool(args.monitor_only),
                   "tag": args.tag, "carla_port": args.carla_port,
                   "collision": bool(c["hit"]), "collision_tick": c["tick"],
