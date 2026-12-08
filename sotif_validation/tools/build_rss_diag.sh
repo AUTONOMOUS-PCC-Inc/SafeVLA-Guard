@@ -28,9 +28,10 @@ log "files referring to $SRC/: $(wc -l < $B/abs_paths_to_campaign_tree.txt)"
 
 build_variant () {
   local name=$1 patch=$2
-  git -C $D checkout -- LibCarla/source/carla/rss/RssSensor.cpp
-  git -C $D apply $P/$patch
-  git -C $D diff -- LibCarla/source/carla/rss/RssSensor.cpp > $B/$name.applied.diff
+  # the copied tree's git index does not track the sources, so restore from the campaign file (read-only) instead
+  cp $SRC/LibCarla/source/carla/rss/RssSensor.cpp LibCarla/source/carla/rss/RssSensor.cpp
+  patch -p1 --no-backup-if-mismatch < $P/$patch
+  diff -u $SRC/LibCarla/source/carla/rss/RssSensor.cpp LibCarla/source/carla/rss/RssSensor.cpp > $B/$name.applied.diff || true
   log "build $name ($patch)"
   rm -rf PythonAPI/carla/build PythonAPI/carla/dist
   ( Util/BuildTools/BuildLibCarla.sh --client --release --rss \
