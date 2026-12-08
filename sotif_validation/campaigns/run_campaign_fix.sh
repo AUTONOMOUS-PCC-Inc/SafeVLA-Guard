@@ -1,0 +1,105 @@
+#!/bin/bash
+# Re-run of the paper campaigns with the RSS max-steer fix (research 2026-12-08 12th reply, A1-A3).
+# Settings are those of the original campaign scripts; only three things differ:
+#   (1) client egg = ~/carla-src-fix build (fix.patch only)   (2) P0 instrumentation (sidecar, --execution-id,
+#   --log-proposed, as in P0)   (3) F3 validity gate after every run.
+# Usage: CAMP=D bash campaigns/run_campaign_fix.sh        (D' only for now; A'/B'/C' are added when started)
+#
+# Gate (10th research reply §4, fixed before the re-run):
+#   every run is judged right after it ends by tools/rss_validity_check.py and recorded in the ledger.
+#   RSS_INVALID / STEER_ANOMALY / UNCHECKED on the fix build -> STOP before any re-run and report.
+# Stop conditions (12th reply §3): any invalid run; >= 3 failed attempts (exit != 0) in one cell
+#   (cell = scenario x condition); free disk < 20 GB. Nothing else removes or re-runs a run.
+# A failed attempt (exit != 0 / no log) is kept and retried once with a new execution_id (P0 rule).
+# Restart-safe: runs already OK in the ledger are skipped.
+set +e
+CAMP=${CAMP:?set CAMP=D}
+D=/home/ubuntu/simlingo/sotif_validation; cd $D
+PY=/home/ubuntu/miniconda3/envs/simlingo/bin/python
+EGG=/home/ubuntu/carla-src-fix/PythonAPI/carla/dist/carla-0.9.15-py3.8-linux-x86_64.egg
+export PYTHONPATH="$EGG" CARLA_PORT=2000
+OUT=${OUT:-/home/ubuntu/campaign_fix/$CAMP}; mkdir -p $OUT/json $OUT/out $OUT/validity
+export PYTHON_EGG_CACHE=$OUT/../egg_cache_fix
+N=${N:-30}
+LEDGER=$OUT/ledger.tsv; PROG=$OUT/progress.log
+
+case $CAMP in
+  D)  # original: ~/Desktop/캠페인D_480_2026-08-19/run_Dfull.sh (SimLingo LKS ON ~7.7 m/s governor, ORION configs)
+      AGENT=simlingo
+      LAUNCH=$D/launchers/simlingo_unified/run_unified.py
+      CC_SRC="/home/ubuntu/Desktop/캠페인D_480_2026-08-19/compute_columns_c.py"
+      CSV=$OUT/campaignDp_480_SimLingo_lowspeed_LKSon_master.csv
+      CONDS=( "정상|normal|" "안개|fog|--fog 70" "물방울|droplets|--droplets" "역광|glare|--glare 60:150" )
+      CELLS=( "configs/pair1_baseline_orion.yaml|pair1_lead_brake_baseline_orion|p1b"
+              "configs/pair1_intervention_orion.yaml|pair1_lead_brake_intervention_orion|p1i"
+              "configs/pair2_baseline_orion.yaml|pair2_cut_in_baseline_orion|p2b"
+              "configs/pair2_intervention_orion.yaml|pair2_cut_in_intervention_orion|p2i" ) ;;
+  *) echo "unknown CAMP=$CAMP"; exit 1 ;;
+esac
+
+# frozen copy of the original CSV column script (read-only source on the Desktop)
+[ -f $OUT/compute_columns_c.py ] || cp "$CC_SRC" $OUT/compute_columns_c.py
+[ -f $LEDGER ] || printf 'execution_id\tcampaign\tconfig\tcell\tcondition\tcondition_kr\trun\tstart_utc\tend_utc\twall_s\texit\tverdict\tnote\tlog\n' > $LEDGER
+
+log () { echo "$(date -u +%FT%TZ) $*" | tee -a $PROG; }
+start_carla () {
+  pkill -9 -f CarlaUE4 2>/dev/null; sleep 4
+  ( cd ~/software/carla0915 && ./CarlaUE4.sh -carla-rpc-port=2000 -quality-level=Epic -RenderOffScreen > $OUT/carla.log 2>&1 & )
+  for _w in $(seq 1 90); do $PY -c "import carla; carla.Client('localhost',2000).get_server_version()" 2>/dev/null && return 0; sleep 2; done
+  return 1
+}
+done_ok () { awk -F'\t' -v c="$1" -v k="$2" -v n="$3" 'NR>1 && $4==c && $5==k && $7==n && $12=="OK"{f=1} END{exit !f}' $LEDGER; }
+fails_in_cell () { awk -F'\t' -v c="$1" -v k="$2" 'NR>1 && $4==c && $5==k && $11!="0"{f++} END{print f+0}' $LEDGER; }
+
+attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
+  local CFG=$1 CELL=$2 SH=$3 CN=$4 CNE=$5 FL=$6 n=$7 note=$8
+  local free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
+  [ "$free" -lt 20 ] && { log "STOP: free disk ${free}G < 20G"; exit 12; }
+  EID=${CAMP}p-$SH-$CNE-r$(printf %02d $n)-$(date -u +%Y%m%dT%H%M%S)
+  local t0=$(date -u +%FT%TZ) s=$(date +%s)
+  log "--- $EID ($CN $CELL r$n) ---"
+  if start_carla; then
+    $PY $LAUNCH run -- --config $CFG --rss --log-proposed --agent $AGENT $FL \
+        --run-id $n --tag $EID --execution-id $EID --result-json $OUT/json/$EID.json > $OUT/out/$EID.out 2>&1
+    RC=$?
+  else
+    RC=99; note="${note:+$note;}carla_start_failed"; echo CARLA_START_FAILED > $OUT/out/$EID.out
+  fi
+  pkill -9 -f CarlaUE4 2>/dev/null
+  local t1=$(date -u +%FT%TZ) w=$(( $(date +%s) - s ))
+  local L=$(ls logs/${CELL}.rss.${AGENT}.$EID.r$n.log 2>/dev/null | head -1)
+  [ $RC -eq 0 ] && [ -z "$L" ] && { RC=98; note="${note:+$note;}no_log"; }
+  VERDICT=-
+  if [ $RC -eq 0 ]; then
+    # F3 gate: judge the run before anything else
+    $PY tools/rss_validity_check.py --max-steer-deg 70 --console-dir $OUT/out --out $OUT/validity/$EID.tsv $L >> $PROG 2>&1
+    VERDICT=$(awk -F'\t' 'NR==2{print $2}' $OUT/validity/$EID.tsv); VERDICT=${VERDICT:-UNCHECKED}
+    $PY $OUT/compute_columns_c.py "$CELL" "$CN" "$n" $OUT/json/$EID.json "$L" "$w" "$CSV" >> $PROG 2>&1
+  else
+    note="${note:+$note;}exit=$RC"
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n' $EID $CAMP $CFG $CELL $CNE $CN $n $t0 $t1 $w $RC $VERDICT "${note:-}" "${L:-}" >> $LEDGER
+  log "$EID exit=$RC verdict=$VERDICT wall=${w}s ${note:-}"
+  if [ $RC -eq 0 ] && [ "$VERDICT" != "OK" ]; then
+    log "STOP: gate verdict $VERDICT on the fix build ($EID) -- not re-run; report to research"; exit 10
+  fi
+}
+
+log "$CAMP' start commit=$(git -C /home/ubuntu/SafeVLA-Guard rev-parse HEAD) egg_md5=$(md5sum < $EGG | cut -c1-32) cc_md5=$(md5sum < $OUT/compute_columns_c.py | cut -c1-32) launcher_md5=$(md5sum < $LAUNCH | cut -c1-32)"
+for cd in "${CONDS[@]}"; do
+  IFS='|' read -r CN CNE FL <<< "$cd"
+  log "########## $CAMP' $CNE ($FL) ##########"
+  for c in "${CELLS[@]}"; do
+    IFS='|' read -r CFG CELL SH <<< "$c"
+    for n in $(seq 1 $N); do
+      done_ok $CELL $CNE $n && continue
+      attempt $CFG $CELL $SH "$CN" $CNE "$FL" $n ""
+      if [ $RC -ne 0 ]; then
+        [ $(fails_in_cell $CELL $CNE) -ge 3 ] && { log "STOP: >=3 failed attempts in $CELL/$CNE"; exit 11; }
+        attempt $CFG $CELL $SH "$CN" $CNE "$FL" $n "retry_of:$EID"
+        [ $(fails_in_cell $CELL $CNE) -ge 3 ] && { log "STOP: >=3 failed attempts in $CELL/$CNE"; exit 11; }
+      fi
+    done
+  done
+done
+log "$CAMP' end: runs_ok=$(awk -F'\t' 'NR>1 && $12=="OK"' $LEDGER | wc -l) invalid=$(awk -F'\t' 'NR>1 && $11=="0" && $12!="OK"' $LEDGER | wc -l) failed_attempts=$(awk -F'\t' 'NR>1 && $11!="0"' $LEDGER | wc -l)"
