@@ -404,3 +404,15 @@ class OrionAgent:
             os.chdir(self._original_cwd)
         except Exception:
             pass
+
+
+# [P0 기록 · 연구팀 14차 회신 B-2] 속도·LKA 환경 변수를 런 meta(agent_meta)에 남긴다.
+# 제어 동작에는 영향 없음(값을 읽어 기록만 함). import 시점의 환경 = 런 시작 시 환경.
+OrionAgent.sotif_meta = {
+    "agent": "orion",
+    "SOTIF_ORION_NO_SPEED_CAP": os.environ.get("SOTIF_ORION_NO_SPEED_CAP"),
+    "SOTIF_ORION_SPEED_GAIN": os.environ.get("SOTIF_ORION_SPEED_GAIN"),
+    "SOTIF_ORION_LKA": os.environ.get("SOTIF_ORION_LKA"),
+    "SOTIF_ORION_PROMPT": os.environ.get("SOTIF_ORION_PROMPT"),
+    "lka_k_lat": 0.35, "lka_k_head": 0.55, "lka_clip": 0.4,
+}
