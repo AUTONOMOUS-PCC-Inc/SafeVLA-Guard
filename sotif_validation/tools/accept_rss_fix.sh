@@ -5,7 +5,7 @@ set +e
 T=/home/ubuntu/simlingo/sotif_validation/tools
 PY=/home/ubuntu/miniconda3/envs/simlingo/bin/python
 EGG=/home/ubuntu/carla-src-fix/PythonAPI/carla/dist/carla-0.9.15-py3.8-linux-x86_64.egg
-R=/home/ubuntu/fix_accept; mkdir -p $R
+R=${R:-/home/ubuntu/fix_accept}; mkdir -p $R
 log () { echo "$(date -u +%FT%TZ) $*" | tee -a $R/accept.log; }
 log "accept start commit=$(git -C /home/ubuntu/SafeVLA-Guard rev-parse --short HEAD)"
 if [ ! -f $EGG ]; then bash $T/build_rss_fix.sh || { log "FAIL: build"; exit 1; }; fi
