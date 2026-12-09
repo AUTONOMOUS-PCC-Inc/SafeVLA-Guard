@@ -3,7 +3,9 @@
 # Settings are those of the original campaign scripts; only three things differ:
 #   (1) client egg = ~/carla-src-fix build (fix.patch only)   (2) P0 instrumentation (sidecar, --execution-id,
 #   --log-proposed, as in P0)   (3) F3 validity gate after every run.
-# Usage: CAMP=D|B bash campaigns/run_campaign_fix.sh      (A'/C' are added when approved)
+# Usage: CAMP=D|B|A|C|E1S|E1O bash campaigns/run_campaign_fix.sh
+#        fill one empty run (research 16th reply §3): CAMP=D FILL='p1i|droplets|6|<eid of last failed attempt>|<reason>'
+#        (single attempt, no retry, ledger note fill_of:<eid>;reason=..., appended to the same campaign folder)
 #
 # Gate (10th research reply §4, fixed before the re-run):
 #   every run is judged right after it ends by tools/rss_validity_check.py and recorded in the ledger.
@@ -21,8 +23,20 @@ export CARLA_PORT=2000
 OUT=${OUT:-/home/ubuntu/campaign_fix/$CAMP}; mkdir -p $OUT/json $OUT/out $OUT/validity
 export PYTHON_EGG_CACHE=$OUT/../egg_cache_fix
 N=${N:-30}
+MODEFLAG=""; LOGMID=""     # monitor-only (E1): MODEFLAG=--monitor-only, log name .rss.monitoronly.<agent>.
 LEDGER=$OUT/ledger.tsv; PROG=$OUT/progress.log
 
+ORION_CELLS=( "configs/pair1_baseline_orion.yaml|pair1_lead_brake_baseline_orion|p1b"
+              "configs/pair1_intervention_orion.yaml|pair1_lead_brake_intervention_orion|p1i"
+              "configs/pair2_baseline_orion.yaml|pair2_cut_in_baseline_orion|p2b"
+              "configs/pair2_intervention_orion.yaml|pair2_cut_in_intervention_orion|p2i" )
+SIM_CELLS=( "configs/pair1_baseline.yaml|pair1_lead_brake_baseline|p1b"
+            "configs/pair1_intervention.yaml|pair1_lead_brake_intervention|p1i"
+            "configs/pair2_baseline.yaml|pair2_cut_in_baseline|p2b"
+            "configs/pair2_intervention.yaml|pair2_cut_in_intervention|p2i" )
+ALL_CONDS=( "정상|normal|" "안개|fog|--fog 70" "물방울|droplets|--droplets" "역광|glare|--glare 60:150" )
+CC_D="/home/ubuntu/Desktop/캠페인D_480_2026-08-19/compute_columns_c.py"     # = C's copy (md5 5add2178…)
+ORION_PYPATH="/home/ubuntu/carla-src-fix/PythonAPI/carla:$EGG:/home/ubuntu:/home/ubuntu/simlingo/leaderboard:/home/ubuntu/simlingo/scenario_runner:/home/ubuntu/Orion"
 case $CAMP in
   D)  # original: ~/Desktop/캠페인D_480_2026-08-19/run_Dfull.sh (SimLingo LKS ON ~7.7 m/s governor, ORION configs)
       AGENT=simlingo
@@ -53,6 +67,37 @@ case $CAMP in
               "configs/pair1_intervention_orion.yaml|pair1_lead_brake_intervention_orion|p1i"
               "configs/pair2_baseline_orion.yaml|pair2_cut_in_baseline_orion|p2b"
               "configs/pair2_intervention_orion.yaml|pair2_cut_in_intervention_orion|p2i" ) ;;
+  A)  # research 14th reply §3: C' script with the launcher replaced by the default entry point (no LKS, no governor)
+      AGENT=simlingo; RPY=$PY; export PYTHONPATH="$EGG"
+      LAUNCH=$D/runner/main_runner.py
+      RUN=( $RPY $LAUNCH )
+      CC_SRC="$CC_D"
+      CSV=$OUT/campaignAp_480_SimLingo_LKSoff_master.csv
+      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${SIM_CELLS[@]}" ) ;;
+  C)  # original: ~/Desktop/캠페인C_480_2026-08-16/run_campaignC_full.sh (md5 003de657…): SimLingo + LKS, ~20 m/s
+      AGENT=simlingo; RPY=$PY; export PYTHONPATH="$EGG"
+      LAUNCH="/home/ubuntu/Desktop/캠페인C_파일럿_2026-08-11/simlingo_lksonly_agent.py"   # md5 022e6f0a… (= repo launchers/simlingo_lksonly)
+      RUN=( $RPY $LAUNCH -- )
+      CC_SRC="$CC_D"
+      CSV=$OUT/campaignCp_480_SimLingo_LKSon_master.csv
+      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${SIM_CELLS[@]}" ) ;;
+  E1S) # research 16th reply §4 / R6: monitor-only, SimLingo with D' settings, hazard cells only (240)
+      AGENT=simlingo; RPY=$PY; export PYTHONPATH="$EGG"
+      LAUNCH=$D/launchers/simlingo_unified/run_unified.py
+      RUN=( $RPY $LAUNCH run -- )
+      MODEFLAG="--monitor-only"; LOGMID="monitoronly."
+      CC_SRC="$CC_D"
+      CSV=$OUT/E1_SimLingo_Dsettings_monitoronly_master.csv
+      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[3]}" ) ;;
+  E1O) # monitor-only, ORION with B' settings, hazard cells only (240)
+      AGENT=orion; RPY=/home/ubuntu/miniconda3/envs/orion/bin/python
+      export PYTHONPATH="$ORION_PYPATH" SOTIF_ORION_NO_SPEED_CAP=1 SOTIF_ORION_SPEED_GAIN=1.0 SOTIF_ORION_LKA=1
+      LAUNCH=$D/runner/main_runner.py
+      RUN=( $RPY $LAUNCH )
+      MODEFLAG="--monitor-only"; LOGMID="monitoronly."
+      CC_SRC="$CC_D"
+      CSV=$OUT/E1_ORION_Bsettings_monitoronly_master.csv
+      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[3]}" ) ;;
   *) echo "unknown CAMP=$CAMP"; exit 1 ;;
 esac
 
@@ -78,7 +123,7 @@ attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
   local t0=$(date -u +%FT%TZ) s=$(date +%s)
   log "--- $EID ($CN $CELL r$n) ---"
   if start_carla; then
-    "${RUN[@]}" --config $CFG --rss --log-proposed --agent $AGENT $FL \
+    "${RUN[@]}" --config $CFG --rss $MODEFLAG --log-proposed --agent $AGENT $FL \
         --run-id $n --tag $EID --execution-id $EID --result-json $OUT/json/$EID.json > $OUT/out/$EID.out 2>&1
     RC=$?
   else
@@ -86,7 +131,7 @@ attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
   fi
   pkill -9 -f CarlaUE4 2>/dev/null
   local t1=$(date -u +%FT%TZ) w=$(( $(date +%s) - s ))
-  local L=$(ls logs/${CELL}.rss.${AGENT}.$EID.r$n.log 2>/dev/null | head -1)
+  local L=$(ls logs/${CELL}.rss.${LOGMID}${AGENT}.$EID.r$n.log 2>/dev/null | head -1)
   [ $RC -eq 0 ] && [ -z "$L" ] && { RC=98; note="${note:+$note;}no_log"; }
   VERDICT=-
   if [ $RC -eq 0 ]; then
@@ -105,6 +150,18 @@ attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
 }
 
 log "$CAMP' start commit=$(git -C /home/ubuntu/SafeVLA-Guard rev-parse HEAD) egg_md5=$(md5sum < $EGG | cut -c1-32) cc_md5=$(md5sum < $OUT/compute_columns_c.py | cut -c1-32) launcher_md5=$(md5sum < $LAUNCH | cut -c1-32) python=$RPY max_steer=${MAXSTEER:-70} carla_module=$($RPY -c 'import carla; print(carla.__file__)' 2>&1 | tail -1)"
+if [ -n "$FILL" ]; then
+  # research 16th reply §3: one fill attempt for a run left empty after retry, both attempts ended before/at tick 0
+  IFS='|' read -r F_SH F_CNE F_N F_OF F_WHY <<< "$FILL"
+  for cd in "${CONDS[@]}"; do IFS='|' read -r CN CNE FL <<< "$cd"; [ "$CNE" = "$F_CNE" ] && break; done
+  for c in "${CELLS[@]}"; do IFS='|' read -r CFG CELL SH <<< "$c"; [ "$SH" = "$F_SH" ] && break; done
+  [ "$CNE" = "$F_CNE" ] && [ "$SH" = "$F_SH" ] || { log "FILL: bad spec $FILL"; exit 1; }
+  done_ok $CELL $CNE $F_N && { log "FILL: $CELL/$CNE r$F_N already OK -- nothing to do"; exit 0; }
+  log "FILL start: $CELL $CNE r$F_N fill_of=$F_OF"
+  attempt $CFG $CELL $SH "$CN" $CNE "$FL" $F_N "fill_of:$F_OF;reason=$F_WHY"
+  log "FILL end: exit=$RC verdict=$VERDICT (no further attempt)"
+  exit 0
+fi
 for cd in "${CONDS[@]}"; do
   IFS='|' read -r CN CNE FL <<< "$cd"
   log "########## $CAMP' $CNE ($FL) ##########"
