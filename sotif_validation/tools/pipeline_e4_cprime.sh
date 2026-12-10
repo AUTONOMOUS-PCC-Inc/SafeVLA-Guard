@@ -1,0 +1,125 @@
+#!/bin/bash
+# E4 -> C' continuation (research 25th reply: Q-k..Q-n answered, stop before E4 lifted; E4 = 300 runs).
+# Waits for pipeline_after_bprime.sh to reach "pipeline paused before E4" (= E1O ended normally), then:
+#   deploy run_campaign_fix.sh from commit $E4C (only the E4 modes added; the copy it replaces must be the 00fdd1f one)
+#   E4A Layer A dummy 120 -> E4F fault 60 -> replay RSS ON (SimLingo 30, ORION 30)
+#   -> replay RSS OFF (SimLingo 30, ORION 30) only after $CF/E4_RSSOFF_APPROVED exists (research approval of the
+#      NA_RSS_OFF verdict: with no supervisor the checker has nothing to check) -> C'.
+# Same rules as before: env check + diag 10x before each block, every block packed, any STOP ends the pipeline.
+# Run from a copy outside the checkout:  E4C=<commit> bash $CF/pipeline_e4_cprime.sh
+set +e
+E4C=${E4C:?set E4C=<commit with the E4 modes>}
+D=/home/ubuntu/simlingo/sotif_validation; REPO=/home/ubuntu/SafeVLA-Guard
+CF=/home/ubuntu/campaign_fix; L=$CF/pipeline_e4.log; P2=$CF/pipeline.log
+PYS=/home/ubuntu/miniconda3/envs/simlingo/bin/python; PYO=/home/ubuntu/miniconda3/envs/orion/bin/python
+EGG=/home/ubuntu/carla-src-fix/PythonAPI/carla/dist/carla-0.9.15-py3.8-linux-x86_64.egg
+ORION_PP_PRE=/home/ubuntu/carla-src-fix/PythonAPI/carla
+ORION_PP_SUF=/home/ubuntu:/home/ubuntu/simlingo/leaderboard:/home/ubuntu/simlingo/scenario_runner:/home/ubuntu/Orion
+log () { echo "$(date -u +%FT%TZ) $*" | tee -a $L; }
+die () { log "STOP: $*"; exit 1; }
+campaign_running () { pgrep -f '^bash .*campaigns/run_campaign_fix.sh' > /dev/null; }
+ended_ok () { grep -q "$1' end:" $CF/$1/progress.log && ! grep -q "STOP" $CF/$1/progress.log; }
+
+env_check () {
+  cmp -s <(apt-mark showhold) $CF/env_lock_20261208/2-3_showhold.txt || die "hold list changed"
+  [ "$(nvidia-smi --query-gpu=driver_version --format=csv,noheader)" = "580.196.07" ] || die "driver changed"
+  [ "$(md5sum < $EGG | cut -c1-32)" = "b7c69bf1aace3254623966f111bfee98" ] || die "egg changed"
+  log "env check OK ($1)"
+}
+diag10 () {  # name python [orion]
+  local O=$CF/diag10_$1
+  if [ "$3" = orion ]; then
+    EGG=$EGG PYBIN=$2 PYPATH_PREFIX=$ORION_PP_PRE PYPATH_SUFFIX=$ORION_PP_SUF OUT=$O N_BASE=10 N_TICK=0 bash $D/tools/diag_rss_max_steer.sh > /dev/null
+  else
+    EGG=$EGG PYBIN=$2 OUT=$O N_BASE=10 N_TICK=0 bash $D/tools/diag_rss_max_steer.sh > /dev/null
+  fi
+  local res=$($PYS - $O/diag_results.tsv <<'PY'
+import csv, json, sys
+rows = list(csv.DictReader(open(sys.argv[1]), delimiter="\t")); bad = []
+for r in rows:
+    try: u = json.loads(r["diag_json"])["rss_max_steer_used_deg"]
+    except Exception: u = None
+    if r["exit"] != "0" or int(r["out_of_range_lines"]) or int(r["scene_no_valid_lines"]) or u is None or abs(u - 70.0) >= 0.005:
+        bad.append((r["iter"], r["exit"], r["out_of_range_lines"], u))
+print(("PASS" if len(rows) == 10 and not bad else "FAIL") + f" runs={len(rows)} bad={bad}")
+PY
+)
+  log "diag10 $1: $res"; case "$res" in PASS*) ;; *) die "diag10 $1 failed";; esac
+}
+pack () {  # CAMP  (E4 packs also carry the analysis scripts (25th reply §3) and, for replay, the source logs)
+  local C=$CF/$1 Z=/home/ubuntu/p0_delivery/${1}_RESULTS_$(date -u +%Y%m%dT%H%M) Rw=/home/ubuntu/p0_delivery/${1}_RAW_$(date -u +%Y%m%dT%H%M)
+  { date -u; uname -r; nvidia-smi; apt-mark showhold; } > $C/env_at_completion.txt 2>&1
+  rm -rf $Z $Rw; mkdir -p $Z $Rw/runs
+  cp $C/ledger.tsv $C/*master*.csv $C/progress.log $C/env_at_completion.txt $C/compute_columns_c.py $Z/ 2>/dev/null
+  cp -r $C/validity $Z/; cat $C/validity/*.tsv | awk -F'\t' 'NR==1 || $1!="execution_id"' > $Z/validity_all.tsv
+  case $1 in E4*) mkdir -p $Z/analysis; cp $D/runner/analyze_determinism.py $D/report/gen_report.py $Z/analysis/ ;; esac
+  case $1 in E4R*) mkdir -p $Rw/replay_source; cp $C/source/* $Rw/replay_source/ ;; esac
+  for e in $(awk -F'\t' 'NR>1{print $1}' $C/ledger.tsv); do mkdir -p $Rw/runs/$e
+    cp $C/out/$e.out $C/json/$e.json $Rw/runs/$e/ 2>/dev/null; cp $D/logs/*.$e.* $Rw/runs/$e/ 2>/dev/null; done
+  for d in $Z $Rw; do (cd $d && find . -type f ! -name MD5SUMS.txt -print0 | sort -z | xargs -0 md5sum > MD5SUMS.txt); done
+  (cd /home/ubuntu/p0_delivery && zip -qr $(basename $Z).zip $(basename $Z) && zip -qr $(basename $Rw).zip $(basename $Rw) && md5sum $(basename $Z).zip $(basename $Rw).zip) | tee -a $L
+}
+camp () {  # CAMP [extra env] -- run (no pack), die on STOP
+  log "start $1' ${*:2}"; env CAMP=$1 "${@:2}" bash $D/campaigns/run_campaign_fix.sh > /dev/null
+  log "$1' script ended: $(tail -1 $CF/$1/progress.log)"
+  ended_ok $1 || { pack $1; die "$1' did not end normally"; }
+}
+replay_source () {  # CAMP E1CAMP -> sets SRC, SRCNOTE (E1 r01 of pair1_int normal, verdict OK; copied into $CF/<CAMP>/source)
+  local row=$(awk -F'\t' 'NR>1 && $4=="pair1_lead_brake_intervention_orion" && $5=="normal" && $7==1 && $12=="OK"' $CF/$2/ledger.tsv | tail -1)
+  [ -n "$row" ] || die "$1: no OK r01 for pair1_int normal in $2"
+  local eid=$(echo "$row" | cut -f1) lg=$(echo "$row" | cut -f14)
+  mkdir -p $CF/$1/source; cp $D/$lg $CF/$1/source/ || die "$1: source log copy"
+  SRC=$CF/$1/source/$(basename $lg); local m=$(md5sum < $SRC | cut -c1-32)
+  [ "$m" = "$(md5sum < $D/$lg | cut -c1-32)" ] || die "$1: source copy md5 mismatch"
+  PYTHONPATH=$EGG:$D/agents $PYS -c "from replay_agent import load_control_sequence as f; s=f('$SRC'); print(len(s))" > $CF/$1/source/n_ticks.txt 2>&1 \
+    || die "$1: source log not replayable ($(tail -1 $CF/$1/source/n_ticks.txt))"
+  SRCNOTE="replay_src:$eid;src_log_md5:$m"
+  log "$1 source: $eid md5=$m ticks=$(cat $CF/$1/source/n_ticks.txt)"
+}
+
+log "E4/C' pipeline start, E4C=$E4C (waiting for pipeline_after_bprime to pause before E4)"
+until grep -q "pipeline paused before E4" $P2 2>/dev/null; do
+  grep -q "STOP" $P2 2>/dev/null && die "pipeline_after_bprime stopped: $(grep STOP $P2 | tail -1)"
+  sleep 300
+done
+while campaign_running; do sleep 60; done
+ended_ok E1O || die "E1O did not end normally"
+
+# deploy: the copy replaced must be the reviewed 00fdd1f one; the new one adds only the E4 modes
+NEW=$CF/run_campaign_fix_$E4C.sh
+git -C $REPO show $E4C:sotif_validation/campaigns/run_campaign_fix.sh > $NEW || die "git show $E4C"
+[ "$(md5sum < $D/campaigns/run_campaign_fix.sh)" = "$(git -C $REPO show 00fdd1f:sotif_validation/campaigns/run_campaign_fix.sh | md5sum)" ] \
+  || die "deployed run_campaign_fix.sh is not the 00fdd1f copy"
+diff -u $D/campaigns/run_campaign_fix.sh $NEW > $CF/E4_run_campaign_fix.diff
+cp $D/campaigns/run_campaign_fix.sh $CF/run_campaign_fix_00fdd1f.sh && cp $NEW $D/campaigns/run_campaign_fix.sh || die "deploy"
+log "deployed run_campaign_fix.sh @$E4C md5=$(md5sum < $D/campaigns/run_campaign_fix.sh | cut -c1-32) (diff: $CF/E4_run_campaign_fix.diff)"
+
+# E4 Layer A (120) + fault (60), dummy agent, simlingo python
+env_check E4A; diag10 E4 $PYS
+camp E4A; pack E4A
+env_check E4F
+camp E4F; pack E4F
+
+# E4 replay, RSS ON
+env_check E4R; diag10 E4RO $PYO orion
+replay_source E4RS E1S; SRC_S=$SRC; NOTE_S=$SRCNOTE
+replay_source E4RO E1O; SRC_O=$SRC; NOTE_O=$SRCNOTE
+camp E4RS REPLAY_LOG=$SRC_S REPLAY_NOTE=$NOTE_S RUNS='p1i|rsson|30'
+camp E4RO REPLAY_LOG=$SRC_O REPLAY_NOTE=$NOTE_O RUNS='p1i|rsson|30'
+
+# E4 replay, RSS OFF: needs research approval of the NA_RSS_OFF verdict (26th reply)
+if [ ! -e $CF/E4_RSSOFF_APPROVED ]; then
+  log "waiting for $CF/E4_RSSOFF_APPROVED (RSS-OFF replay verdict rule)"
+  until [ -e $CF/E4_RSSOFF_APPROVED ]; do sleep 300; done
+  log "approval found: $(head -1 $CF/E4_RSSOFF_APPROVED)"
+fi
+env_check E4R-off
+camp E4RS E4_RSSOFF_NA_OK=1 REPLAY_LOG=$SRC_S REPLAY_NOTE=$NOTE_S RUNS='p1i|rssoff|30'
+camp E4RO E4_RSSOFF_NA_OK=1 REPLAY_LOG=$SRC_O REPLAY_NOTE=$NOTE_O RUNS='p1i|rssoff|30'
+pack E4RS; pack E4RO
+log "E4 done: E4A $(tail -1 $CF/E4A/progress.log | cut -d' ' -f3-) | E4F $(tail -1 $CF/E4F/progress.log | cut -d' ' -f3-)"
+
+# C' (16th reply §4: after E4)
+env_check C; diag10 C $PYS
+camp C; pack C
+log "pipeline end: all campaigns done (E4 runs=300 planned, C' 480 planned)"

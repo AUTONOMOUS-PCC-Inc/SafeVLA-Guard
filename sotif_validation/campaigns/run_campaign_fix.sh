@@ -9,6 +9,12 @@
 #        subset of runs (21st reply G-2 diagnostic): RUNS='p1i|normal|10;p2b|glare|10' (cell|cond|n runs, r01..rNN)
 #        LOGFRAMES=1 adds --log-frames (21st reply G-1; default on for A, C, E1S, E1O; off for D, B as run)
 #        EIDPFX overrides the execution-id prefix (default <CAMP>p)
+#        E4 (research 25th reply §2): CAMP=E4A Layer A dummy 4 configs x30 (--rss, no condition, --failsafe-brake 0.30)
+#          CAMP=E4F fault injection pair1_int + pair2_int x30 (--fault-tick 50); CAMP=E4RS / E4RO fixed-action replay of
+#          the E1 r01 pair1_int normal run (proposed_*), REPLAY_LOG=<source log> REPLAY_NOTE=<ledger note>, conditions
+#          rsson / rssoff. rssoff runs have no supervisor, so the checker can only say UNCHECKED; they run only with
+#          E4_RSSOFF_NA_OK=1 (research approval) and are recorded as NA_RSS_OFF when nothing was checkable and no RSS error.
+#          All E4 modes: Epic, server restart per run (Q-k/Q-n), same gate and stop rules.
 #
 # Gate (10th research reply §4, fixed before the re-run):
 #   every run is judged right after it ends by tools/rss_validity_check.py and recorded in the ledger.
@@ -43,6 +49,7 @@ ORION_PYPATH="/home/ubuntu/carla-src-fix/PythonAPI/carla:$EGG:/home/ubuntu:/home
 case $CAMP in
   A|C|E1S|E1O) LOGFRAMES=${LOGFRAMES:-1} ;;
 esac
+GENLOG=0; BASENOTE=""   # E4: log found by execution id (dummy/replay/fault names differ); note prefix on every row
 case $CAMP in
   D)  # original: ~/Desktop/캠페인D_480_2026-08-19/run_Dfull.sh (SimLingo LKS ON ~7.7 m/s governor, ORION configs)
       AGENT=simlingo
@@ -104,6 +111,27 @@ case $CAMP in
       CC_SRC="$CC_D"
       CSV=$OUT/E1_ORION_Bsettings_monitoronly_master.csv
       CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[2]}" "${ORION_CELLS[3]}" ) ;;   # 19th reply §2: + pair2_baseline (360)
+  E4A) # research 25th reply Q-k: original Layer A arguments (4 configs, no condition, --rss, fail-safe 0.30), campaign server mode
+      AGENT=dummy; RPY=$PY; export PYTHONPATH="$EGG"; GENLOG=1
+      LAUNCH=$D/runner/main_runner.py; RUN=( $RPY $LAUNCH )
+      CC_SRC="$CC_D"; CSV=$OUT/E4_LayerA_dummy_master.csv
+      CONDS=( "조건없음|none|--failsafe-brake 0.30" ); CELLS=( "${SIM_CELLS[@]}" ) ;;
+  E4F) # Q-l: fault injection on pair1_int and pair2_int, both --fault-tick 50
+      AGENT=dummy; RPY=$PY; export PYTHONPATH="$EGG"; GENLOG=1
+      LAUNCH=$D/runner/main_runner.py; RUN=( $RPY $LAUNCH )
+      CC_SRC="$CC_D"; CSV=$OUT/E4_fault50_dummy_master.csv
+      CONDS=( "결함50|fault50|--fault-tick 50 --failsafe-brake 0.30" ); CELLS=( "${SIM_CELLS[1]}" "${SIM_CELLS[3]}" ) ;;
+  E4RS|E4RO) # Q-n / 19th reply: replay of E1 r01 (pair1_int normal) proposed_*, RSS ON x30 / OFF x30, same config as the source
+      AGENT=replay; GENLOG=1
+      [ -s "${REPLAY_LOG:-}" ] || { echo "E4R needs REPLAY_LOG"; exit 1; }
+      if [ $CAMP = E4RS ]; then RPY=$PY; export PYTHONPATH="$EGG"
+      else RPY=/home/ubuntu/miniconda3/envs/orion/bin/python; export PYTHONPATH="$ORION_PYPATH"; fi   # source run's client env
+      LAUNCH=$D/runner/main_runner.py; RUN=( $RPY $LAUNCH )
+      BASENOTE="${REPLAY_NOTE:-replay_src:$(basename $REPLAY_LOG)}"
+      CC_SRC="$CC_D"; CSV=$OUT/${CAMP}_replay_master.csv
+      CONDS=( "RSS_ON|rsson|--replay-log $REPLAY_LOG --replay-source proposed"
+              "RSS_OFF|rssoff|NORSS --replay-log $REPLAY_LOG --replay-source proposed" )
+      CELLS=( "${ORION_CELLS[1]}" ) ;;   # E1 ran pair1_int with configs/pair1_intervention_orion.yaml (both drivers)
   *) echo "unknown CAMP=$CAMP"; exit 1 ;;
 esac
 
@@ -119,18 +147,23 @@ start_carla () {
   for _w in $(seq 1 90); do $RPY -c "import carla; carla.Client('localhost',2000).get_server_version()" 2>/dev/null && return 0; sleep 2; done
   return 1
 }
-done_ok () { awk -F'\t' -v c="$1" -v k="$2" -v n="$3" 'NR>1 && $4==c && $5==k && $7==n && $12=="OK"{f=1} END{exit !f}' $LEDGER; }
+done_ok () { awk -F'\t' -v c="$1" -v k="$2" -v n="$3" 'NR>1 && $4==c && $5==k && $7==n && ($12=="OK" || $12=="NA_RSS_OFF"){f=1} END{exit !f}' $LEDGER; }
 fails_in_cell () { awk -F'\t' -v c="$1" -v k="$2" 'NR>1 && $4==c && $5==k && $11!="0"{f++} END{print f+0}' $LEDGER; }
 
 attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
   local CFG=$1 CELL=$2 SH=$3 CN=$4 CNE=$5 FL=$6 n=$7 note=$8
+  local RSSF="--rss" LPF="--log-proposed"
+  note="${BASENOTE}${BASENOTE:+${note:+;}}${note}"
+  case " $FL " in *" NORSS "*)
+    [ "${E4_RSSOFF_NA_OK:-0}" = 1 ] || { log "STOP: RSS-OFF run requested without E4_RSSOFF_NA_OK=1"; exit 14; }
+    RSSF=""; LPF=""; FL=$(echo $FL | sed 's/NORSS//') ;; esac
   local free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
   [ "$free" -lt 20 ] && { log "STOP: free disk ${free}G < 20G"; exit 12; }
   EID=${EIDPFX:-${CAMP}p}-$SH-$CNE-r$(printf %02d $n)-$(date -u +%Y%m%dT%H%M%S)
   local t0=$(date -u +%FT%TZ) s=$(date +%s)
   log "--- $EID ($CN $CELL r$n) ---"
   if start_carla; then
-    "${RUN[@]}" --config $CFG --rss $MODEFLAG --log-proposed ${FRAMEFLAG} --agent $AGENT $FL \
+    "${RUN[@]}" --config $CFG $RSSF $MODEFLAG $LPF ${FRAMEFLAG} --agent $AGENT $FL \
         --run-id $n --tag $EID --execution-id $EID --result-json $OUT/json/$EID.json > $OUT/out/$EID.out 2>&1
     RC=$?
   else
@@ -139,12 +172,18 @@ attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
   pkill -9 -f CarlaUE4 2>/dev/null
   local t1=$(date -u +%FT%TZ) w=$(( $(date +%s) - s ))
   local L=$(ls logs/${CELL}.rss.${LOGMID}${AGENT}.$EID.r$n.log 2>/dev/null | head -1)
+  [ $GENLOG = 1 ] && L=$(ls logs/${CELL}.*$EID.r$n.log 2>/dev/null | head -1)
   [ $RC -eq 0 ] && [ -z "$L" ] && { RC=98; note="${note:+$note;}no_log"; }
   VERDICT=-
   if [ $RC -eq 0 ]; then
     # F3 gate: judge the run before anything else
     $PY tools/rss_validity_check.py --max-steer-deg ${MAXSTEER:-70} --console-dir $OUT/out --out $OUT/validity/$EID.tsv $L >> $PROG 2>&1
     VERDICT=$(awk -F'\t' 'NR==2{print $2}' $OUT/validity/$EID.tsv); VERDICT=${VERDICT:-UNCHECKED}
+    if [ -z "$RSSF" ] && [ "$VERDICT" = UNCHECKED ]; then
+      # no supervisor -> no RSS sensor/sidecar: nothing to check. Accept only if truly nothing checkable and no RSS error.
+      NA=$(awk -F'\t' 'NR==1{for(i=1;i<=NF;i++)h[$i]=i} NR==2{print ($h["steer_ticks_checked"]==0 && $h["console_out_of_range_lines"]==0 && $h["console_scene_no_valid_lines"]==0)}' $OUT/validity/$EID.tsv)
+      [ "$NA" = 1 ] && [ ! -e "${L%.log}.rss.jsonl.gz" ] && VERDICT=NA_RSS_OFF
+    fi
     $PY $OUT/compute_columns_c.py "$CELL" "$CN" "$n" $OUT/json/$EID.json "$L" "$w" "$CSV" >> $PROG 2>&1
   else
     note="${note:+$note;}exit=$RC"
@@ -170,7 +209,7 @@ EOF
     log "$EID $FR"
     case "$FR" in *"frames_bad=0 "*) ;; *) log "STOP: frame columns empty ($EID) -- 23rd reply check 1"; exit 13;; esac
   fi
-  if [ $RC -eq 0 ] && [ "$VERDICT" != "OK" ]; then
+  if [ $RC -eq 0 ] && [ "$VERDICT" != "OK" ] && [ "$VERDICT" != "NA_RSS_OFF" ]; then
     log "STOP: gate verdict $VERDICT on the fix build ($EID) -- not re-run; report to research"; exit 10
   fi
 }
@@ -207,7 +246,7 @@ if [ -n "$RUNS" ]; then
       fi
     done
   done
-  log "$CAMP' end: subset runs_ok=$(awk -F'\t' 'NR>1 && $12=="OK"' $LEDGER | wc -l) invalid=$(awk -F'\t' 'NR>1 && $11=="0" && $12!="OK"' $LEDGER | wc -l) failed_attempts=$(awk -F'\t' 'NR>1 && $11!="0"' $LEDGER | wc -l)"
+  log "$CAMP' end: subset runs_ok=$(awk -F'\t' 'NR>1 && ($12=="OK" || $12=="NA_RSS_OFF")' $LEDGER | wc -l) invalid=$(awk -F'\t' 'NR>1 && $11=="0" && $12!="OK" && $12!="NA_RSS_OFF"' $LEDGER | wc -l) failed_attempts=$(awk -F'\t' 'NR>1 && $11!="0"' $LEDGER | wc -l)"
   exit 0
 fi
 for cd in "${CONDS[@]}"; do
@@ -226,4 +265,4 @@ for cd in "${CONDS[@]}"; do
     done
   done
 done
-log "$CAMP' end: runs_ok=$(awk -F'\t' 'NR>1 && $12=="OK"' $LEDGER | wc -l) invalid=$(awk -F'\t' 'NR>1 && $11=="0" && $12!="OK"' $LEDGER | wc -l) failed_attempts=$(awk -F'\t' 'NR>1 && $11!="0"' $LEDGER | wc -l)"
+log "$CAMP' end: runs_ok=$(awk -F'\t' 'NR>1 && ($12=="OK" || $12=="NA_RSS_OFF")' $LEDGER | wc -l) invalid=$(awk -F'\t' 'NR>1 && $11=="0" && $12!="OK" && $12!="NA_RSS_OFF"' $LEDGER | wc -l) failed_attempts=$(awk -F'\t' 'NR>1 && $11!="0"' $LEDGER | wc -l)"
