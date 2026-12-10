@@ -151,6 +151,25 @@ attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
   fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n' $EID $CAMP $CFG $CELL $CNE $CN $n $t0 $t1 $w $RC $VERDICT "${note:-}" "${L:-}" >> $LEDGER
   log "$EID exit=$RC verdict=$VERDICT wall=${w}s ${note:-}"
+  if [ $RC -eq 0 ] && [ -n "$FRAMEFLAG" ]; then
+    # 23rd reply check 1: frame columns must be filled (n_cams >= 1 and cam_frame_ref != -1 on every logged tick)
+    FR=$($PY - "$L" <<'EOF'
+import sys
+cols, bad, n, cams = None, 0, 0, set()
+for line in open(sys.argv[1]):
+    if line.startswith("# columns:"):
+        cols = line.split(":", 1)[1].split(); continue
+    if line.startswith("#") or not line.strip() or cols is None:
+        continue
+    r = dict(zip(cols, line.split())); n += 1; cams.add(r.get("n_cams"))
+    if r.get("cam_frame_ref") in (None, "-1") or r.get("n_cams") in (None, "0"):
+        bad += 1
+print(f"frames_ticks={n} frames_bad={bad} n_cams={sorted(cams)} cam_ref={r.get('cam_ref') if n else None}")
+EOF
+)
+    log "$EID $FR"
+    case "$FR" in *"frames_bad=0 "*) ;; *) log "STOP: frame columns empty ($EID) -- 23rd reply check 1"; exit 13;; esac
+  fi
   if [ $RC -eq 0 ] && [ "$VERDICT" != "OK" ]; then
     log "STOP: gate verdict $VERDICT on the fix build ($EID) -- not re-run; report to research"; exit 10
   fi
