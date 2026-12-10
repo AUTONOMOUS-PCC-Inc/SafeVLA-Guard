@@ -81,15 +81,15 @@ case $CAMP in
       CC_SRC="$CC_D"
       CSV=$OUT/campaignCp_480_SimLingo_LKSon_master.csv
       CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${SIM_CELLS[@]}" ) ;;
-  E1S) # research 16th reply §4 / R6: monitor-only, SimLingo with D' settings, hazard cells only (240)
+  E1S) # research 16th reply §4 / R6: monitor-only, SimLingo with D' settings, pair1_int + pair2_base + pair2_int (360)
       AGENT=simlingo; RPY=$PY; export PYTHONPATH="$EGG"
       LAUNCH=$D/launchers/simlingo_unified/run_unified.py
       RUN=( $RPY $LAUNCH run -- )
       MODEFLAG="--monitor-only"; LOGMID="monitoronly."
       CC_SRC="$CC_D"
       CSV=$OUT/E1_SimLingo_Dsettings_monitoronly_master.csv
-      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[3]}" ) ;;
-  E1O) # monitor-only, ORION with B' settings, hazard cells only (240)
+      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[2]}" "${ORION_CELLS[3]}" ) ;;   # 19th reply §2: + pair2_baseline (360)
+  E1O) # monitor-only, ORION with B' settings, pair1_int + pair2_base + pair2_int (360)
       AGENT=orion; RPY=/home/ubuntu/miniconda3/envs/orion/bin/python
       export PYTHONPATH="$ORION_PYPATH" SOTIF_ORION_NO_SPEED_CAP=1 SOTIF_ORION_SPEED_GAIN=1.0 SOTIF_ORION_LKA=1
       LAUNCH=$D/runner/main_runner.py
@@ -97,7 +97,7 @@ case $CAMP in
       MODEFLAG="--monitor-only"; LOGMID="monitoronly."
       CC_SRC="$CC_D"
       CSV=$OUT/E1_ORION_Bsettings_monitoronly_master.csv
-      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[3]}" ) ;;
+      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[2]}" "${ORION_CELLS[3]}" ) ;;   # 19th reply §2: + pair2_baseline (360)
   *) echo "unknown CAMP=$CAMP"; exit 1 ;;
 esac
 
