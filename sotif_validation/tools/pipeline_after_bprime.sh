@@ -1,6 +1,9 @@
 #!/bin/bash
 # Remaining experiments, unattended, in the order fixed by the research team (16th reply §4):
-#   B' (already running) -> D' r06 fill -> A' -> E1 (SimLingo 240, then ORION 240) -> [stop: E4 awaits Q-e/Q-f] -> C'
+#   B' (already running) -> D' r06 fill -> G-2 frame diagnostic (21st reply) -> A' -> E1 (SimLingo 360, then ORION 360)
+#   -> [stop before E4] -> C'
+# v2 (21st reply): main_runner.py with --log-frames (G-1, logging only) is deployed AFTER the D' fill, so the fill
+# runs with the same main_runner as D'. The deploy checks that the diff to the running copy is exactly the G-1 patch.
 # Each step starts only if the previous one ended normally (no STOP line). Before every campaign:
 #   environment check (hold list / driver / egg md5) + diagnostic 10x (0 errors, 70.00 deg) in that campaign's python.
 # A' also gets the A-1 instrumentation check (1 run, not part of the campaign); E1 gets 2 monitor-only smokes +
@@ -74,7 +77,7 @@ while campaign_running; do sleep 60; done
 ended_ok B || die "B' did not end normally"
 pack B
 cp $R/campaigns/run_campaign_fix.sh $D/campaigns/ && cp $R/tools/diag_rss_max_steer.sh $D/tools/ \
-  && log "deployed commit=$(git -C /home/ubuntu/SafeVLA-Guard rev-parse --short HEAD)" || die "deploy"
+  && log "deployed run_campaign_fix+diag commit=$(git -C /home/ubuntu/SafeVLA-Guard rev-parse --short HEAD)" || die "deploy"
 
 # 1) D' r06 fill (16th reply §3)
 env_check fill
@@ -83,16 +86,43 @@ CAMP=D FILL='p1i|droplets|6|Dp-p1i-droplets-r06-20261208T225737|both attempts (2
 log "fill: $(grep 'FILL end' $CF/D/progress.log | tail -1)"
 pack D
 
+# 1b) deploy main_runner with G-1 (--log-frames); refuse if the diff touches anything but the G-1 lines
+diff -u $D/runner/main_runner.py $R/runner/main_runner.py > $CF/G1_main_runner.diff
+[ "$(md5sum < $D/runner/main_runner.py | cut -c1-32)" = "10f6adbe4024098a107e3e7a3e00677d" ] || die "running main_runner not the D'/B' copy"
+added=$(grep -c '^+[^+]' $CF/G1_main_runner.diff); removed=$(grep -c '^-[^-]' $CF/G1_main_runner.diff)
+[ "$removed" -eq 0 ] && [ "$added" -eq 16 ] || die "G-1 diff not as reviewed (added=$added removed=$removed)"
+cp $D/runner/main_runner.py $CF/main_runner_DB_10f6adbe.py && cp $R/runner/main_runner.py $D/runner/main_runner.py
+log "deployed main_runner G-1 md5=$(md5sum < $D/runner/main_runner.py | cut -c1-32) (diff: $CF/G1_main_runner.diff)"
+
+# 1c) G-2 frame diagnostic (21st reply): separate folders/ledgers, not campaign data; do not wait for analysis
+env_check G2
+OUT=$CF/G2_SimLingo_Dsettings EIDPFX=G2S LOGFRAMES=1 RUNS='p1i|normal|10;p2b|normal|10;p2b|glare|10' CAMP=D \
+  bash $D/campaigns/run_campaign_fix.sh > /dev/null
+log "G-2 SimLingo: $(tail -1 $CF/G2_SimLingo_Dsettings/progress.log)"
+grep -q "STOP" $CF/G2_SimLingo_Dsettings/progress.log && die "G-2 SimLingo stopped"
+OUT=$CF/G2_ORION_Bsettings EIDPFX=G2O LOGFRAMES=1 RUNS='p1i|normal|6;p2b|normal|6' CAMP=B \
+  bash $D/campaigns/run_campaign_fix.sh > /dev/null
+log "G-2 ORION: $(tail -1 $CF/G2_ORION_Bsettings/progress.log)"
+grep -q "STOP" $CF/G2_ORION_Bsettings/progress.log && die "G-2 ORION stopped"
+for g in G2_SimLingo_Dsettings G2_ORION_Bsettings; do
+  mkdir -p /home/ubuntu/p0_delivery/$g/runs; cp $CF/$g/ledger.tsv $CF/$g/progress.log /home/ubuntu/p0_delivery/$g/
+  cp -r $CF/$g/validity /home/ubuntu/p0_delivery/$g/
+  for e in $(awk -F'\t' 'NR>1{print $1}' $CF/$g/ledger.tsv); do mkdir -p /home/ubuntu/p0_delivery/$g/runs/$e
+    cp $CF/$g/out/$e.out $CF/$g/json/$e.json /home/ubuntu/p0_delivery/$g/runs/$e/ 2>/dev/null; cp $D/logs/*.$e.* /home/ubuntu/p0_delivery/$g/runs/$e/ 2>/dev/null; done
+  (cd /home/ubuntu/p0_delivery/$g && find . -type f ! -name MD5SUMS.txt -print0 | sort -z | xargs -0 md5sum > MD5SUMS.txt)
+  (cd /home/ubuntu/p0_delivery && zip -qr $g.zip $g && md5sum $g.zip) | tee -a $L
+done
+
 # 2) A' with A-1 check
 env_check A; diag10 A $PYS
 A1=$CF/A1_check; mkdir -p $A1; EID=A1check-p1i-normal-r01-$(date -u +%Y%m%dT%H%M%S)
 ( cd $D; start_carla $A1/carla.log
   PYTHONPATH=$EGG PYTHON_EGG_CACHE=$CF/egg_cache_fix CARLA_PORT=2000 $PYS runner/main_runner.py --config configs/pair1_intervention.yaml \
-    --rss --log-proposed --agent simlingo --run-id 1 --tag $EID --execution-id $EID --result-json $A1/$EID.json > $A1/$EID.out 2>&1
+    --rss --log-proposed --log-frames --agent simlingo --run-id 1 --tag $EID --execution-id $EID --result-json $A1/$EID.json > $A1/$EID.out 2>&1
   echo "exit=$?" > $A1/exit.txt; pkill -9 -f CarlaUE4 )
 AL=$(ls $D/logs/pair1_lead_brake_intervention.rss.simlingo.$EID.r1.log 2>/dev/null)
 cols=$(grep -h '^# columns:' $AL 2>/dev/null)
-ok=1; for c in proposed_steer proposed_throttle proposed_brake veh_steer; do echo "$cols" | grep -qw $c || ok=0; done
+ok=1; for c in proposed_steer proposed_throttle proposed_brake veh_steer cam_frame_ref world_frame_after_tick; do echo "$cols" | grep -qw $c || ok=0; done
 [ -s "${AL%.log}.rss.jsonl.gz" ] || ok=0
 $PYS $D/tools/rss_validity_check.py --max-steer-deg 70 --console-dir $A1 --out $A1/validity.tsv $AL >> $L 2>&1
 log "A-1 check: $(cat $A1/exit.txt) columns+sidecar=$ok verdict=$(awk -F'\t' 'NR==2{print $2}' $A1/validity.tsv)"
@@ -107,12 +137,12 @@ for who in simlingo orion; do
   ( cd $D; start_carla $SM/carla_$who.log
     if [ $who = simlingo ]; then
       PYTHONPATH=$EGG PYTHON_EGG_CACHE=$CF/egg_cache_fix CARLA_PORT=2000 $PYS launchers/simlingo_unified/run_unified.py run -- \
-        --config configs/pair1_intervention_orion.yaml --rss --monitor-only --log-proposed --agent simlingo \
+        --config configs/pair1_intervention_orion.yaml --rss --monitor-only --log-proposed --log-frames --agent simlingo \
         --run-id 1 --tag $EID --execution-id $EID --result-json $SM/$EID.json > $SM/$EID.out 2>&1
     else
       PYTHONPATH=$ORION_PP_PRE:$EGG:$ORION_PP_SUF PYTHON_EGG_CACHE=$CF/egg_cache_fix CARLA_PORT=2000 \
       SOTIF_ORION_NO_SPEED_CAP=1 SOTIF_ORION_SPEED_GAIN=1.0 SOTIF_ORION_LKA=1 $PYO runner/main_runner.py \
-        --config configs/pair1_intervention_orion.yaml --rss --monitor-only --log-proposed --agent orion \
+        --config configs/pair1_intervention_orion.yaml --rss --monitor-only --log-proposed --log-frames --agent orion \
         --run-id 1 --tag $EID --execution-id $EID --result-json $SM/$EID.json > $SM/$EID.out 2>&1
     fi
     pkill -9 -f CarlaUE4 )

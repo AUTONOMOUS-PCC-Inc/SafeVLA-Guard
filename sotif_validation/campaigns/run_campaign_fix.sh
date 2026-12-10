@@ -6,6 +6,9 @@
 # Usage: CAMP=D|B|A|C|E1S|E1O bash campaigns/run_campaign_fix.sh
 #        fill one empty run (research 16th reply §3): CAMP=D FILL='p1i|droplets|6|<eid of last failed attempt>|<reason>'
 #        (single attempt, no retry, ledger note fill_of:<eid>;reason=..., appended to the same campaign folder)
+#        subset of runs (21st reply G-2 diagnostic): RUNS='p1i|normal|10;p2b|glare|10' (cell|cond|n runs, r01..rNN)
+#        LOGFRAMES=1 adds --log-frames (21st reply G-1; default on for A, C, E1S, E1O; off for D, B as run)
+#        EIDPFX overrides the execution-id prefix (default <CAMP>p)
 #
 # Gate (10th research reply §4, fixed before the re-run):
 #   every run is judged right after it ends by tools/rss_validity_check.py and recorded in the ledger.
@@ -37,6 +40,9 @@ SIM_CELLS=( "configs/pair1_baseline.yaml|pair1_lead_brake_baseline|p1b"
 ALL_CONDS=( "정상|normal|" "안개|fog|--fog 70" "물방울|droplets|--droplets" "역광|glare|--glare 60:150" )
 CC_D="/home/ubuntu/Desktop/캠페인D_480_2026-08-19/compute_columns_c.py"     # = C's copy (md5 5add2178…)
 ORION_PYPATH="/home/ubuntu/carla-src-fix/PythonAPI/carla:$EGG:/home/ubuntu:/home/ubuntu/simlingo/leaderboard:/home/ubuntu/simlingo/scenario_runner:/home/ubuntu/Orion"
+case $CAMP in
+  A|C|E1S|E1O) LOGFRAMES=${LOGFRAMES:-1} ;;
+esac
 case $CAMP in
   D)  # original: ~/Desktop/캠페인D_480_2026-08-19/run_Dfull.sh (SimLingo LKS ON ~7.7 m/s governor, ORION configs)
       AGENT=simlingo
@@ -101,6 +107,7 @@ case $CAMP in
   *) echo "unknown CAMP=$CAMP"; exit 1 ;;
 esac
 
+[ "${LOGFRAMES:-0}" = 1 ] && FRAMEFLAG="--log-frames" || FRAMEFLAG=""
 # frozen copy of the original CSV column script (read-only source on the Desktop)
 [ -f $OUT/compute_columns_c.py ] || cp "$CC_SRC" $OUT/compute_columns_c.py
 [ -f $LEDGER ] || printf 'execution_id\tcampaign\tconfig\tcell\tcondition\tcondition_kr\trun\tstart_utc\tend_utc\twall_s\texit\tverdict\tnote\tlog\n' > $LEDGER
@@ -119,11 +126,11 @@ attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
   local CFG=$1 CELL=$2 SH=$3 CN=$4 CNE=$5 FL=$6 n=$7 note=$8
   local free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
   [ "$free" -lt 20 ] && { log "STOP: free disk ${free}G < 20G"; exit 12; }
-  EID=${CAMP}p-$SH-$CNE-r$(printf %02d $n)-$(date -u +%Y%m%dT%H%M%S)
+  EID=${EIDPFX:-${CAMP}p}-$SH-$CNE-r$(printf %02d $n)-$(date -u +%Y%m%dT%H%M%S)
   local t0=$(date -u +%FT%TZ) s=$(date +%s)
   log "--- $EID ($CN $CELL r$n) ---"
   if start_carla; then
-    "${RUN[@]}" --config $CFG --rss $MODEFLAG --log-proposed --agent $AGENT $FL \
+    "${RUN[@]}" --config $CFG --rss $MODEFLAG --log-proposed ${FRAMEFLAG} --agent $AGENT $FL \
         --run-id $n --tag $EID --execution-id $EID --result-json $OUT/json/$EID.json > $OUT/out/$EID.out 2>&1
     RC=$?
   else
@@ -149,7 +156,7 @@ attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
   fi
 }
 
-log "$CAMP' start commit=$(git -C /home/ubuntu/SafeVLA-Guard rev-parse HEAD) egg_md5=$(md5sum < $EGG | cut -c1-32) cc_md5=$(md5sum < $OUT/compute_columns_c.py | cut -c1-32) launcher_md5=$(md5sum < $LAUNCH | cut -c1-32) python=$RPY max_steer=${MAXSTEER:-70} carla_module=$($RPY -c 'import carla; print(carla.__file__)' 2>&1 | tail -1)"
+log "$CAMP' start commit=$(git -C /home/ubuntu/SafeVLA-Guard rev-parse HEAD) egg_md5=$(md5sum < $EGG | cut -c1-32) cc_md5=$(md5sum < $OUT/compute_columns_c.py | cut -c1-32) launcher_md5=$(md5sum < $LAUNCH | cut -c1-32) main_runner_md5=$(md5sum < $D/runner/main_runner.py | cut -c1-32) logframes=${LOGFRAMES:-0} runs=${RUNS:-all} python=$RPY max_steer=${MAXSTEER:-70} carla_module=$($RPY -c 'import carla; print(carla.__file__)' 2>&1 | tail -1)"
 if [ -n "$FILL" ]; then
   # research 16th reply §3: one fill attempt for a run left empty after retry, both attempts ended before/at tick 0
   IFS='|' read -r F_SH F_CNE F_N F_OF F_WHY <<< "$FILL"
@@ -160,6 +167,28 @@ if [ -n "$FILL" ]; then
   log "FILL start: $CELL $CNE r$F_N fill_of=$F_OF"
   attempt $CFG $CELL $SH "$CN" $CNE "$FL" $F_N "fill_of:$F_OF;reason=$F_WHY"
   log "FILL end: exit=$RC verdict=$VERDICT (no further attempt)"
+  exit 0
+fi
+if [ -n "$RUNS" ]; then
+  # 21st reply G-2: only the listed (cell, condition, run count) groups, same order as given; same gate and rules
+  IFS=';' read -ra RGROUPS <<< "$RUNS"
+  for g in "${RGROUPS[@]}"; do
+    IFS='|' read -r G_SH G_CNE G_N <<< "$g"
+    for cd in "${CONDS[@]}"; do IFS='|' read -r CN CNE FL <<< "$cd"; [ "$CNE" = "$G_CNE" ] && break; done
+    for c in "${CELLS[@]}"; do IFS='|' read -r CFG CELL SH <<< "$c"; [ "$SH" = "$G_SH" ] && break; done
+    [ "$CNE" = "$G_CNE" ] && [ "$SH" = "$G_SH" ] || { log "RUNS: bad group $g"; exit 1; }
+    log "########## $CAMP' subset $SH $CNE x$G_N ##########"
+    for n in $(seq 1 $G_N); do
+      done_ok $CELL $CNE $n && continue
+      attempt $CFG $CELL $SH "$CN" $CNE "$FL" $n ""
+      if [ $RC -ne 0 ]; then
+        [ $(fails_in_cell $CELL $CNE) -ge 3 ] && { log "STOP: >=3 failed attempts in $CELL/$CNE"; exit 11; }
+        attempt $CFG $CELL $SH "$CN" $CNE "$FL" $n "retry_of:$EID"
+        [ $(fails_in_cell $CELL $CNE) -ge 3 ] && { log "STOP: >=3 failed attempts in $CELL/$CNE"; exit 11; }
+      fi
+    done
+  done
+  log "$CAMP' end: subset runs_ok=$(awk -F'\t' 'NR>1 && $12=="OK"' $LEDGER | wc -l) invalid=$(awk -F'\t' 'NR>1 && $11=="0" && $12!="OK"' $LEDGER | wc -l) failed_attempts=$(awk -F'\t' 'NR>1 && $11!="0"' $LEDGER | wc -l)"
   exit 0
 fi
 for cd in "${CONDS[@]}"; do

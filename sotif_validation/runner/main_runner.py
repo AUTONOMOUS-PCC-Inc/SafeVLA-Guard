@@ -27,6 +27,7 @@ from rss_supervisor import RssSupervisor  # noqa: E402  (runner/ is on sys.path)
 import p0_trace  # noqa: E402  P0 instrumentation (observation only)
 
 TOL = 1e-4
+LOG_FRAMES = False   # 21st reply G-1: --log-frames adds camera/world frame numbers to the tick log (logging only)
 # D.5b: log columns are dynamic. Common columns below are always logged; each scenario
 # adds its own via extra_scalar_metrics() (e.g. cut_in -> gap_lat). lane_drift is kept as a
 # common confound metric (ego steer=0 drift). Raw yaw columns (D-1) were dropped since
@@ -384,6 +385,16 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
                     row.update(p0_trace.tick_columns(
                         tick, execution_id, world, ego, scn.npcs, agent, supervisor, sup_control,
                         _src, collision, row["gap_lon"], row["lane_drift"]))
+                if LOG_FRAMES:                               # G-1: frames of the images handed to run_step this tick
+                    cams = {k: v[0] for k, v in input_data.items()   # input_data = copy made before run_step
+                            if isinstance(v, tuple) and getattr(v[1], "ndim", 0) == 3}
+                    ref = "rgb_0" if "rgb_0" in cams else (sorted(cams)[0] if cams else "")
+                    row["cam_ref"] = ref
+                    row["cam_frame_ref"] = cams.get(ref, -1)
+                    row["cam_frame_min"] = min(cams.values()) if cams else -1
+                    row["cam_frame_max"] = max(cams.values()) if cams else -1
+                    row["n_cams"] = len(cams)
+                    row["world_frame_after_tick"] = world.get_snapshot().frame   # = build-time frame + 1
                 log.append(row)
                 if verbose:
                     extra = {k: row[k] for k in row if k not in BASE_COLS and k != "tick"}
@@ -475,6 +486,9 @@ def main():
     ap.add_argument("--log-proposed", action="store_true",
                     help="with --rss: also log the agent's pre-supervisor control (proposed_*) and "
                          "the supervisor command (sup_*) per tick (for fixed-action replay)")
+    ap.add_argument("--log-frames", action="store_true",
+                    help="log per tick the frame number of each camera image handed to the agent and the "
+                         "world frame after the tick (21st reply G-1). Observation only.")
     ap.add_argument("--fault-tick", type=int, default=None,
                     help="force-invalid fail-safe at this tick (fault-injection test)")
     ap.add_argument("--failsafe-brake", type=float, default=0.30,
@@ -516,6 +530,8 @@ def main():
     ap.add_argument("--tag", type=str, default=None, help="suffix appended to output base name (self-describing logs)")
     ap.add_argument("--result-json", type=str, default=None, help="write a machine-readable result summary here")
     args = ap.parse_args()
+    global LOG_FRAMES
+    LOG_FRAMES = bool(args.log_frames)
     if args.monitor_only:
         args.rss = True                                   # monitor-only needs the supervisor running
     if args.log_proposed and not args.rss:
