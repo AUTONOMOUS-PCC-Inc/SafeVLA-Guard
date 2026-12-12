@@ -27,6 +27,7 @@ from rss_supervisor import RssSupervisor  # noqa: E402  (runner/ is on sys.path)
 import p0_trace  # noqa: E402  P0 instrumentation (observation only)
 
 TOL = 1e-4
+LOG_APPLIED = False  # 27th reply Q-o: --log-applied writes applied_* also when the supervisor is OFF (logging only)
 LOG_FRAMES = False   # 21st reply G-1: --log-frames adds camera/world frame numbers to the tick log (logging only)
 # D.5b: log columns are dynamic. Common columns below are always logged; each scenario
 # adds its own via extra_scalar_metrics() (e.g. cut_in -> gap_lat). lane_drift is kept as a
@@ -381,6 +382,10 @@ def run_once(world, cfg, ScenarioCls, verbose=False, use_rss=False, fault_tick=N
                         vc = ego.get_control()
                         row["veh_throttle"], row["veh_brake"], row["veh_steer"] = (
                             vc.throttle, vc.brake, vc.steer)
+                elif LOG_APPLIED:                            # no supervisor: control sent to the ego = agent output
+                    row["applied_throttle"] = final_control.throttle
+                    row["applied_brake"] = final_control.brake
+                    row["applied_steer"] = final_control.steer
                 if trace:                                    # P0 columns, appended after all others
                     row.update(p0_trace.tick_columns(
                         tick, execution_id, world, ego, scn.npcs, agent, supervisor, sup_control,
@@ -489,6 +494,9 @@ def main():
     ap.add_argument("--log-frames", action="store_true",
                     help="log per tick the frame number of each camera image handed to the agent and the "
                          "world frame after the tick (21st reply G-1). Observation only.")
+    ap.add_argument("--log-applied", action="store_true",
+                    help="without --rss: also log applied_{throttle,brake,steer} (the control sent to the ego) "
+                         "per tick (27th reply Q-o, RSS-OFF replay check). Logging only; with --rss they are always logged.")
     ap.add_argument("--fault-tick", type=int, default=None,
                     help="force-invalid fail-safe at this tick (fault-injection test)")
     ap.add_argument("--failsafe-brake", type=float, default=0.30,
@@ -530,8 +538,9 @@ def main():
     ap.add_argument("--tag", type=str, default=None, help="suffix appended to output base name (self-describing logs)")
     ap.add_argument("--result-json", type=str, default=None, help="write a machine-readable result summary here")
     args = ap.parse_args()
-    global LOG_FRAMES
+    global LOG_FRAMES, LOG_APPLIED
     LOG_FRAMES = bool(args.log_frames)
+    LOG_APPLIED = bool(args.log_applied)
     if args.monitor_only:
         args.rss = True                                   # monitor-only needs the supervisor running
     if args.log_proposed and not args.rss:

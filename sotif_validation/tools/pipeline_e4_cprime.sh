@@ -1,10 +1,11 @@
 #!/bin/bash
 # E4 -> C' continuation (research 25th reply: Q-k..Q-n answered, stop before E4 lifted; E4 = 300 runs).
 # Waits for pipeline_after_bprime.sh to reach "pipeline paused before E4" (= E1O ended normally), then:
-#   deploy run_campaign_fix.sh from commit $E4C (only the E4 modes added; the copy it replaces must be the 00fdd1f one)
+#   deploy run_campaign_fix.sh and runner/main_runner.py from commit $E4C (the copies they replace must be the 00fdd1f ones;
+#   main_runner only gains --log-applied, 27th reply: +10/-1 lines)
 #   E4A Layer A dummy 120 -> E4F fault 60 -> replay RSS ON (SimLingo 30, ORION 30)
-#   -> replay RSS OFF (SimLingo 30, ORION 30) only after $CF/E4_RSSOFF_APPROVED exists (research approval of the
-#      NA_RSS_OFF verdict: with no supervisor the checker has nothing to check) -> C'.
+#   -> replay RSS OFF (SimLingo 30, ORION 30) only after $CF/E4_RSSOFF_APPROVED exists (research 27th reply approved the
+#      NA_RSS_OFF verdict with conditions 1-5) -> C'.
 # Same rules as before: env check + diag 10x before each block, every block packed, any STOP ends the pipeline.
 # Run from a copy outside the checkout:  E4C=<commit> bash $CF/pipeline_e4_cprime.sh
 set +e
@@ -93,6 +94,15 @@ git -C $REPO show $E4C:sotif_validation/campaigns/run_campaign_fix.sh > $NEW || 
 diff -u $D/campaigns/run_campaign_fix.sh $NEW > $CF/E4_run_campaign_fix.diff
 cp $D/campaigns/run_campaign_fix.sh $CF/run_campaign_fix_00fdd1f.sh && cp $NEW $D/campaigns/run_campaign_fix.sh || die "deploy"
 log "deployed run_campaign_fix.sh @$E4C md5=$(md5sum < $D/campaigns/run_campaign_fix.sh | cut -c1-32) (diff: $CF/E4_run_campaign_fix.diff)"
+NEWM=$CF/main_runner_$E4C.py
+git -C $REPO show $E4C:sotif_validation/runner/main_runner.py > $NEWM || die "git show main_runner"
+[ "$(md5sum < $D/runner/main_runner.py)" = "$(git -C $REPO show 00fdd1f:sotif_validation/runner/main_runner.py | md5sum)" ] \
+  || die "deployed main_runner.py is not the 00fdd1f (G-1) copy"
+diff -u $D/runner/main_runner.py $NEWM > $CF/E4_main_runner.diff
+added=$(grep -c '^+[^+]' $CF/E4_main_runner.diff); removed=$(grep -c '^-[^-]' $CF/E4_main_runner.diff)
+[ "$added" -eq 10 ] && [ "$removed" -eq 1 ] || die "main_runner diff not as reviewed (added=$added removed=$removed)"
+cp $D/runner/main_runner.py $CF/main_runner_G1_00fdd1f.py && cp $NEWM $D/runner/main_runner.py || die "deploy main_runner"
+log "deployed main_runner.py @$E4C md5=$(md5sum < $D/runner/main_runner.py | cut -c1-32) (diff: $CF/E4_main_runner.diff)"
 
 # E4 Layer A (120) + fault (60), dummy agent, simlingo python
 env_check E4A; diag10 E4 $PYS
@@ -107,7 +117,7 @@ replay_source E4RO E1O; SRC_O=$SRC; NOTE_O=$SRCNOTE
 camp E4RS REPLAY_LOG=$SRC_S REPLAY_NOTE=$NOTE_S RUNS='p1i|rsson|30'
 camp E4RO REPLAY_LOG=$SRC_O REPLAY_NOTE=$NOTE_O RUNS='p1i|rsson|30'
 
-# E4 replay, RSS OFF: needs research approval of the NA_RSS_OFF verdict (26th reply)
+# E4 replay, RSS OFF: needs research approval of the NA_RSS_OFF verdict (approved in the 27th reply, conditions 1-5)
 if [ ! -e $CF/E4_RSSOFF_APPROVED ]; then
   log "waiting for $CF/E4_RSSOFF_APPROVED (RSS-OFF replay verdict rule)"
   until [ -e $CF/E4_RSSOFF_APPROVED ]; do sleep 300; done

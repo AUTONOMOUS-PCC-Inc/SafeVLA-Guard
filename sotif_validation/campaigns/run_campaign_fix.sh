@@ -13,7 +13,8 @@
 #          CAMP=E4F fault injection pair1_int + pair2_int x30 (--fault-tick 50); CAMP=E4RS / E4RO fixed-action replay of
 #          the E1 r01 pair1_int normal run (proposed_*), REPLAY_LOG=<source log> REPLAY_NOTE=<ledger note>, conditions
 #          rsson / rssoff. rssoff runs have no supervisor, so the checker can only say UNCHECKED; they run only with
-#          E4_RSSOFF_NA_OK=1 (research approval) and are recorded as NA_RSS_OFF when nothing was checkable and no RSS error.
+#          E4_RSSOFF_NA_OK=1 (research approval, 27th reply) and are recorded as NA_RSS_OFF only if: nothing checkable, no RSS
+#          console error, no sidecar, tick log consecutive with the source's tick count, applied_* == source proposed_* (1e-6).
 #          All E4 modes: Epic, server restart per run (Q-k/Q-n), same gate and stop rules.
 #
 # Gate (10th research reply §4, fixed before the re-run):
@@ -156,7 +157,7 @@ attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
   note="${BASENOTE}${BASENOTE:+${note:+;}}${note}"
   case " $FL " in *" NORSS "*)
     [ "${E4_RSSOFF_NA_OK:-0}" = 1 ] || { log "STOP: RSS-OFF run requested without E4_RSSOFF_NA_OK=1"; exit 14; }
-    RSSF=""; LPF=""; FL=$(echo $FL | sed 's/NORSS//') ;; esac
+    RSSF=""; LPF="--log-applied"; FL=$(echo $FL | sed 's/NORSS//') ;; esac   # 27th reply: applied_* logged without --rss
   local free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
   [ "$free" -lt 20 ] && { log "STOP: free disk ${free}G < 20G"; exit 12; }
   EID=${EIDPFX:-${CAMP}p}-$SH-$CNE-r$(printf %02d $n)-$(date -u +%Y%m%dT%H%M%S)
@@ -182,7 +183,33 @@ attempt () {  # CFG CELL SHORT CN CNE FL n note  -> sets RC, VERDICT, EID
     if [ -z "$RSSF" ] && [ "$VERDICT" = UNCHECKED ]; then
       # no supervisor -> no RSS sensor/sidecar: nothing to check. Accept only if truly nothing checkable and no RSS error.
       NA=$(awk -F'\t' 'NR==1{for(i=1;i<=NF;i++)h[$i]=i} NR==2{print ($h["steer_ticks_checked"]==0 && $h["console_out_of_range_lines"]==0 && $h["console_scene_no_valid_lines"]==0)}' $OUT/validity/$EID.tsv)
-      [ "$NA" = 1 ] && [ ! -e "${L%.log}.rss.jsonl.gz" ] && VERDICT=NA_RSS_OFF
+      # 27th reply Q-o conditions 4-5: replay really happened -- tick log consecutive with the source's tick count,
+      # and applied_{throttle,brake,steer}[t] == source proposed_*[t] within 1e-6 on every tick
+      RP=$($PY - "$L" "$REPLAY_LOG" <<'PYEOF'
+import sys
+def rd(p):
+    cols, rows = None, []
+    for line in open(p):
+        if line.startswith("# columns:"): cols = line.split(":", 1)[1].split(); continue
+        if line.startswith("#") or not line.strip() or cols is None: continue
+        rows.append(dict(zip(cols, line.split())))
+    return rows
+try:
+    run, src = rd(sys.argv[1]), rd(sys.argv[2])
+    ticks = [int(float(r["tick"])) for r in run]
+    if ticks != list(range(len(ticks))) or len(ticks) != len(src):
+        print(f"replay_check=FAIL ticks={len(ticks)} src_ticks={len(src)} consecutive={ticks == list(range(len(ticks)))}"); sys.exit()
+    worst, bad = 0.0, 0
+    for r, s in zip(run, src):
+        for k in ("throttle", "brake", "steer"):
+            d = abs(float(r["applied_" + k]) - float(s["proposed_" + k])); worst = max(worst, d); bad += d > 1e-6
+    print(f"replay_check={'PASS' if bad == 0 else 'FAIL'} ticks={len(ticks)} max_abs_diff={worst:.3g} over_1e-6={bad}")
+except Exception as e:
+    print(f"replay_check=FAIL error={type(e).__name__}:{e}")
+PYEOF
+)
+      log "$EID $RP"
+      [ "$NA" = 1 ] && [ ! -e "${L%.log}.rss.jsonl.gz" ] && case "$RP" in replay_check=PASS*) VERDICT=NA_RSS_OFF;; esac
     fi
     $PY $OUT/compute_columns_c.py "$CELL" "$CN" "$n" $OUT/json/$EID.json "$L" "$w" "$CSV" >> $PROG 2>&1
   else
