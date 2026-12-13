@@ -3,10 +3,11 @@
 # Waits for pipeline_after_bprime.sh to reach "pipeline paused before E4" (= E1O ended normally), then:
 #   deploy run_campaign_fix.sh and runner/main_runner.py from commit $E4C (the copies they replace must be the 00fdd1f ones;
 #   main_runner only gains --log-applied, 27th reply: +10/-1 lines)
-#   E4A Layer A dummy 120 -> E4F fault 60 -> replay RSS ON (SimLingo 30, ORION 30)
+#   E1O + pair1_baseline glare x30 (30th reply Q-q, same E1O folder/ledger, repacked)
+#   -> E4A Layer A dummy 120 -> E4F fault 60 -> replay RSS ON (SimLingo 30, ORION 30)
 #   -> replay RSS OFF (SimLingo 30, ORION 30) only after $CF/E4_RSSOFF_APPROVED exists (research 27th reply approved the
 #      NA_RSS_OFF verdict with conditions 1-5) -> C'.
-# Same rules as before: env check + diag 10x before each block, every block packed, any STOP ends the pipeline.
+# Same rules as before: env check + diag 10x before each block (30th reply (2): also before E4F and the RSS OFF block), every block packed, any STOP ends the pipeline.
 # Run from a copy outside the checkout:  E4C=<commit> bash $CF/pipeline_e4_cprime.sh
 set +e
 E4C=${E4C:?set E4C=<commit with the E4 modes>}
@@ -19,7 +20,8 @@ ORION_PP_SUF=/home/ubuntu:/home/ubuntu/simlingo/leaderboard:/home/ubuntu/simling
 log () { echo "$(date -u +%FT%TZ) $*" | tee -a $L; }
 die () { log "STOP: $*"; exit 1; }
 campaign_running () { pgrep -f '^bash .*campaigns/run_campaign_fix.sh' > /dev/null; }
-ended_ok () { grep -q "$1' end:" $CF/$1/progress.log && ! grep -q "STOP" $CF/$1/progress.log; }
+# 30th reply (1): folders run more than once (E1O subset, E4RS/E4RO ON+OFF) -> the LAST line must be the end line
+ended_ok () { tail -1 $CF/$1/progress.log | grep -q "$1' end:" && ! grep -q "STOP" $CF/$1/progress.log; }
 
 env_check () {
   cmp -s <(apt-mark showhold) $CF/env_lock_20261208/2-3_showhold.txt || die "hold list changed"
@@ -53,6 +55,7 @@ pack () {  # CAMP  (E4 packs also carry the analysis scripts (25th reply §3) an
   rm -rf $Z $Rw; mkdir -p $Z $Rw/runs
   cp $C/ledger.tsv $C/*master*.csv $C/progress.log $C/env_at_completion.txt $C/compute_columns_c.py $Z/ 2>/dev/null
   cp -r $C/validity $Z/; cat $C/validity/*.tsv | awk -F'\t' 'NR==1 || $1!="execution_id"' > $Z/validity_all.tsv
+  cp $L $Z/pipeline_e4.log; cp $CF/pipeline.log $Z/pipeline_after_bprime.log 2>/dev/null   # 30th reply (3): deployed commit/md5
   case $1 in E4*) mkdir -p $Z/analysis; cp $D/runner/analyze_determinism.py $D/report/gen_report.py $Z/analysis/ ;; esac
   case $1 in E4R*) mkdir -p $Rw/replay_source; cp $C/source/* $Rw/replay_source/ ;; esac
   for e in $(awk -F'\t' 'NR>1{print $1}' $C/ledger.tsv); do mkdir -p $Rw/runs/$e
@@ -104,10 +107,16 @@ added=$(grep -c '^+[^+]' $CF/E4_main_runner.diff); removed=$(grep -c '^-[^-]' $C
 cp $D/runner/main_runner.py $CF/main_runner_G1_00fdd1f.py && cp $NEWM $D/runner/main_runner.py || die "deploy main_runner"
 log "deployed main_runner.py @$E4C md5=$(md5sum < $D/runner/main_runner.py | cut -c1-32) (diff: $CF/E4_main_runner.diff)"
 
+# E1O + pair1_baseline glare x30 (30th reply Q-q): ORION, B' settings, monitor-only, subset in the E1O folder
+env_check E1O-p1b; diag10 E1O_p1b $PYO orion
+camp E1O E1O_P1B=1 RUNS='p1b|glare|30'
+pack E1O
+log "E1O end (incl. p1b glare): $(tail -1 $CF/E1O/progress.log | cut -d' ' -f2-)"
+
 # E4 Layer A (120) + fault (60), dummy agent, simlingo python
 env_check E4A; diag10 E4 $PYS
 camp E4A; pack E4A
-env_check E4F
+env_check E4F; diag10 E4F $PYS
 camp E4F; pack E4F
 
 # E4 replay, RSS ON
@@ -123,10 +132,15 @@ if [ ! -e $CF/E4_RSSOFF_APPROVED ]; then
   until [ -e $CF/E4_RSSOFF_APPROVED ]; do sleep 300; done
   log "approval found: $(head -1 $CF/E4_RSSOFF_APPROVED)"
 fi
-env_check E4R-off
+env_check E4R-off; diag10 E4Roff_S $PYS; diag10 E4Roff_O $PYO orion
 camp E4RS E4_RSSOFF_NA_OK=1 REPLAY_LOG=$SRC_S REPLAY_NOTE=$NOTE_S RUNS='p1i|rssoff|30'
 camp E4RO E4_RSSOFF_NA_OK=1 REPLAY_LOG=$SRC_O REPLAY_NOTE=$NOTE_O RUNS='p1i|rssoff|30'
 pack E4RS; pack E4RO
+for c in E4RS E4RO; do
+  k=$(awk -F'\t' 'NR>1 && ($12=="OK" || $12=="NA_RSS_OFF")' $CF/$c/ledger.tsv | wc -l)
+  log "$c final: $(tail -1 $CF/$c/progress.log | cut -d' ' -f2-) valid_rows=$k"
+  [ "$k" -eq 60 ] || die "$c: valid runs $k != 60"
+done
 log "E4 done: E4A $(tail -1 $CF/E4A/progress.log | cut -d' ' -f3-) | E4F $(tail -1 $CF/E4F/progress.log | cut -d' ' -f3-)"
 
 # C' (16th reply §4: after E4)

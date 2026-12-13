@@ -9,6 +9,7 @@
 #        subset of runs (21st reply G-2 diagnostic): RUNS='p1i|normal|10;p2b|glare|10' (cell|cond|n runs, r01..rNN)
 #        LOGFRAMES=1 adds --log-frames (21st reply G-1; default on for A, C, E1S, E1O; off for D, B as run)
 #        EIDPFX overrides the execution-id prefix (default <CAMP>p)
+#        E1O_P1B=1 RUNS='p1b|glare|30' (30th reply Q-q): E1O pair1_baseline glare subset, same folder/ledger
 #        E4 (research 25th reply §2): CAMP=E4A Layer A dummy 4 configs x30 (--rss, no condition, --failsafe-brake 0.30)
 #          CAMP=E4F fault injection pair1_int + pair2_int x30 (--fault-tick 50); CAMP=E4RS / E4RO fixed-action replay of
 #          the E1 r01 pair1_int normal run (proposed_*), REPLAY_LOG=<source log> REPLAY_NOTE=<ledger note>, conditions
@@ -111,7 +112,9 @@ case $CAMP in
       MODEFLAG="--monitor-only"; LOGMID="monitoronly."
       CC_SRC="$CC_D"
       CSV=$OUT/E1_ORION_Bsettings_monitoronly_master.csv
-      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[2]}" "${ORION_CELLS[3]}" ) ;;   # 19th reply §2: + pair2_baseline (360)
+      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[2]}" "${ORION_CELLS[3]}" )   # 19th reply §2: + pair2_baseline (360)
+      # 30th reply Q-q: pair1_baseline glare x30 added as a RUNS subset after E1O (E1O_P1B=1 + RUNS='p1b|glare|30' only)
+      [ "${E1O_P1B:-0}" = 1 ] && { [ "${RUNS:-}" = 'p1b|glare|30' ] || { echo "E1O_P1B=1 needs RUNS='p1b|glare|30'"; exit 1; }; CELLS+=( "${ORION_CELLS[0]}" ); } ;;
   E4A) # research 25th reply Q-k: original Layer A arguments (4 configs, no condition, --rss, fail-safe 0.30), campaign server mode
       AGENT=dummy; RPY=$PY; export PYTHONPATH="$EGG"; GENLOG=1
       LAUNCH=$D/runner/main_runner.py; RUN=( $RPY $LAUNCH )
