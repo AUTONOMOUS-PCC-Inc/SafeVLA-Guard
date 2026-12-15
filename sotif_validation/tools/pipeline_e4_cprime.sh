@@ -152,6 +152,10 @@ log "E4 done: E4A $(tail -1 $CF/E4A/progress.log | cut -d' ' -f3-) | E4F $(tail 
 # A20M: SimLingo ~20 m/s monitor-only 240 runs (34th reply §2), after E4, before C'
 env_check A20M; diag10 A20M $PYS
 camp A20M; pack A20M
+# 36th reply §2: exactly 240 valid runs, 30 in each of the 8 cells (2 cells x 4 conditions)
+chk=$(awk -F'\t' 'NR>1 && $11=="0" && $12=="OK"{n++; c[$4"|"$5]++} END{bad=0; k=0; for (x in c) {k++; if (c[x]!=30) bad++}; print n+0, k, bad}' $CF/A20M/ledger.tsv)
+log "A20M count: valid cells cells_not_30 = $chk"
+[ "$chk" = "240 8 0" ] || die "A20M: count check failed ($chk)"
 
 # C' (16th reply §4: after E4)
 env_check C; diag10 C $PYS
