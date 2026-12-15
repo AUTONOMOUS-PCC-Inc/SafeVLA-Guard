@@ -6,7 +6,7 @@
 #   E1O + pair1_baseline glare x30 (30th reply Q-q, same E1O folder/ledger, repacked)
 #   -> E4A Layer A dummy 120 -> E4F fault 60 -> replay RSS ON (SimLingo 30, ORION 30)
 #   -> replay RSS OFF (SimLingo 30, ORION 30) only after $CF/E4_RSSOFF_APPROVED exists (research 27th reply approved the
-#      NA_RSS_OFF verdict with conditions 1-5) -> C'.
+#      NA_RSS_OFF verdict with conditions 1-5) -> A20M 240 (34th reply) -> C'.
 # Same rules as before: env check + diag 10x before each block (30th reply (2): also before E4F and the RSS OFF block), every block packed, any STOP ends the pipeline.
 # Run from a copy outside the checkout:  E4C=<commit> bash $CF/pipeline_e4_cprime.sh
 set +e
@@ -149,7 +149,11 @@ for c in E4RS E4RO; do
 done
 log "E4 done: E4A $(tail -1 $CF/E4A/progress.log | cut -d' ' -f3-) | E4F $(tail -1 $CF/E4F/progress.log | cut -d' ' -f3-)"
 
+# A20M: SimLingo ~20 m/s monitor-only 240 runs (34th reply §2), after E4, before C'
+env_check A20M; diag10 A20M $PYS
+camp A20M; pack A20M
+
 # C' (16th reply §4: after E4)
 env_check C; diag10 C $PYS
 camp C; pack C
-log "pipeline end: all campaigns done (E4 runs=300 planned, C' 480 planned)"
+log "pipeline end: all campaigns done (E4 300, A20M 240, C' 480 planned)"

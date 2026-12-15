@@ -9,6 +9,7 @@
 #        subset of runs (21st reply G-2 diagnostic): RUNS='p1i|normal|10;p2b|glare|10' (cell|cond|n runs, r01..rNN)
 #        LOGFRAMES=1 adds --log-frames (21st reply G-1; default on for A, C, E1S, E1O; off for D, B as run)
 #        EIDPFX overrides the execution-id prefix (default <CAMP>p)
+#        CAMP=A20M (34th reply): SimLingo ~20 m/s monitor-only, A' settings, p1i+p2i x4x30 = 240, lks_enabled=OFF in its master
 #        E1O_P1B=1 RUNS='p1b|glare|30' (30th reply Q-q): E1O pair1_baseline glare subset, same folder/ledger
 #        E4 (research 25th reply §2): CAMP=E4A Layer A dummy 4 configs x30 (--rss, no condition, --failsafe-brake 0.30)
 #          CAMP=E4F fault injection pair1_int + pair2_int x30 (--fault-tick 50); CAMP=E4RS / E4RO fixed-action replay of
@@ -49,7 +50,7 @@ ALL_CONDS=( "정상|normal|" "안개|fog|--fog 70" "물방울|droplets|--droplet
 CC_D="/home/ubuntu/Desktop/캠페인D_480_2026-08-19/compute_columns_c.py"     # = C's copy (md5 5add2178…)
 ORION_PYPATH="/home/ubuntu/carla-src-fix/PythonAPI/carla:$EGG:/home/ubuntu:/home/ubuntu/simlingo/leaderboard:/home/ubuntu/simlingo/scenario_runner:/home/ubuntu/Orion"
 case $CAMP in
-  A|C|E1S|E1O) LOGFRAMES=${LOGFRAMES:-1} ;;
+  A|C|E1S|E1O|A20M) LOGFRAMES=${LOGFRAMES:-1} ;;
 esac
 GENLOG=0; BASENOTE=""   # E4: log found by execution id (dummy/replay/fault names differ); note prefix on every row
 case $CAMP in
@@ -115,6 +116,15 @@ case $CAMP in
       CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${ORION_CELLS[1]}" "${ORION_CELLS[2]}" "${ORION_CELLS[3]}" )   # 19th reply §2: + pair2_baseline (360)
       # 30th reply Q-q: pair1_baseline glare x30 added as a RUNS subset after E1O (E1O_P1B=1 + RUNS='p1b|glare|30' only)
       [ "${E1O_P1B:-0}" = 1 ] && { [ "${RUNS:-}" = 'p1b|glare|30' ] || { echo "E1O_P1B=1 needs RUNS='p1b|glare|30'"; exit 1; }; CELLS+=( "${ORION_CELLS[0]}" ); } ;;
+  A20M) # research 34th reply §2: A' settings (default entry point, no LKS, no speed cap) + --monitor-only,
+      # pair1_intervention + pair2_intervention x 4 conditions x 30 = 240; own folder/ledger/master
+      AGENT=simlingo; RPY=$PY; export PYTHONPATH="$EGG"
+      LAUNCH=$D/runner/main_runner.py
+      RUN=( $RPY $LAUNCH )
+      MODEFLAG="--monitor-only"; LOGMID="monitoronly."
+      CC_SRC="$CC_D"; CC_LKS_OFF=1   # 34th reply (1): the C copy hard-codes lks_enabled=ON; this campaign has no LKS
+      CSV=$OUT/A20M_SimLingo_20ms_LKSoff_monitoronly_master.csv
+      CONDS=( "${ALL_CONDS[@]}" ); CELLS=( "${SIM_CELLS[1]}" "${SIM_CELLS[3]}" ) ;;
   E4A) # research 25th reply Q-k: original Layer A arguments (4 configs, no condition, --rss, fail-safe 0.30), campaign server mode
       AGENT=dummy; RPY=$PY; export PYTHONPATH="$EGG"; GENLOG=1
       LAUNCH=$D/runner/main_runner.py; RUN=( $RPY $LAUNCH )
@@ -141,7 +151,11 @@ esac
 
 [ "${LOGFRAMES:-0}" = 1 ] && FRAMEFLAG="--log-frames" || FRAMEFLAG=""
 # frozen copy of the original CSV column script (read-only source on the Desktop)
-[ -f $OUT/compute_columns_c.py ] || cp "$CC_SRC" $OUT/compute_columns_c.py
+if [ ! -f $OUT/compute_columns_c.py ]; then
+  cp "$CC_SRC" $OUT/compute_columns_c.py
+  # A20M only: write lks_enabled=OFF (the copy is otherwise byte-identical; its md5 is in the start line)
+  [ "${CC_LKS_OFF:-0}" = 1 ] && sed -i 's/"lks_enabled":"ON"/"lks_enabled":"OFF"/' $OUT/compute_columns_c.py
+fi
 [ -f $LEDGER ] || printf 'execution_id\tcampaign\tconfig\tcell\tcondition\tcondition_kr\trun\tstart_utc\tend_utc\twall_s\texit\tverdict\tnote\tlog\n' > $LEDGER
 
 log () { echo "$(date -u +%FT%TZ) $*" | tee -a $PROG; }
