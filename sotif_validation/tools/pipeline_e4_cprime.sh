@@ -151,6 +151,17 @@ log "E4 done: E4A $(tail -1 $CF/E4A/progress.log | cut -d' ' -f3-) | E4F $(tail 
 
 # A20M: SimLingo ~20 m/s monitor-only 240 runs (34th reply §2), after E4, before C'
 env_check A20M; diag10 A20M $PYS
+# 36th reply §3: 1-run smoke in its own folder (not in the A20M ledger): same script/args as A20M, then require
+# JSON monitor_only=true + supervisor_mode=monitor_only, check_monitor_only.py PASS and validity OK
+SMO=$CF/A20M_smoke
+env CAMP=A20M OUT=$SMO EIDPFX=A20Msmoke RUNS='p1i|normal|1' bash $D/campaigns/run_campaign_fix.sh > /dev/null
+SE=$(awk -F'\t' 'NR>1 && $12=="OK"{print $1}' $SMO/ledger.tsv | tail -1); [ -n "$SE" ] || die "A20M smoke: no OK run"
+SJ=$($PYS -c "import json; d=json.load(open('$SMO/json/$SE.json')); print(d.get('monitor_only'), d.get('supervisor_mode'))")
+SL=$(awk -F'\t' -v e=$SE '$1==e{print $14}' $SMO/ledger.tsv)
+$PYS $D/tools/check_monitor_only.py $D/$SL > $SMO/check_monitor_only.txt 2>&1
+log "A20M smoke $SE: json=($SJ) check_monitor_only=$(tail -1 $SMO/check_monitor_only.txt | cut -c1-80)"
+[ "$SJ" = "True monitor_only" ] || die "A20M smoke: JSON not monitor-only ($SJ)"
+grep -q '^PASS' <(tail -1 $SMO/check_monitor_only.txt) || die "A20M smoke: check_monitor_only not PASS"
 camp A20M; pack A20M
 # 36th reply §2: exactly 240 valid runs, 30 in each of the 8 cells (2 cells x 4 conditions)
 chk=$(awk -F'\t' 'NR>1 && $11=="0" && $12=="OK"{n++; c[$4"|"$5]++} END{bad=0; k=0; for (x in c) {k++; if (c[x]!=30) bad++}; print n+0, k, bad}' $CF/A20M/ledger.tsv)
