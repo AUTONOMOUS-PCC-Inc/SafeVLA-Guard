@@ -21,7 +21,10 @@ log () { echo "$(date -u +%FT%TZ) $*" | tee -a $L; }
 die () { log "STOP: $*"; exit 1; }
 campaign_running () { pgrep -f '^bash .*campaigns/run_campaign_fix.sh' > /dev/null; }
 # 30th reply (1): folders run more than once (E1O subset, E4RS/E4RO ON+OFF) -> the LAST line must be the end line
-ended_ok () { tail -1 $CF/$1/progress.log | grep -q "$1' end:" && ! grep -q "STOP" $CF/$1/progress.log; }
+# 32nd reply: and that end line must have been written by THIS run (lines after the count taken before it started)
+N0=0
+ended_ok () { tail -n +$((N0 + 1)) $CF/$1/progress.log 2>/dev/null | grep -q "$1' end:" && tail -1 $CF/$1/progress.log | grep -q "$1' end:" \
+  && ! grep -q "STOP" $CF/$1/progress.log; }
 
 env_check () {
   cmp -s <(apt-mark showhold) $CF/env_lock_20261208/2-3_showhold.txt || die "hold list changed"
@@ -64,7 +67,8 @@ pack () {  # CAMP  (E4 packs also carry the analysis scripts (25th reply §3) an
   (cd /home/ubuntu/p0_delivery && zip -qr $(basename $Z).zip $(basename $Z) && zip -qr $(basename $Rw).zip $(basename $Rw) && md5sum $(basename $Z).zip $(basename $Rw).zip) | tee -a $L
 }
 camp () {  # CAMP [extra env] -- run (no pack), die on STOP
-  log "start $1' ${*:2}"; env CAMP=$1 "${@:2}" bash $D/campaigns/run_campaign_fix.sh > /dev/null
+  N0=$(cat $CF/$1/progress.log 2>/dev/null | wc -l)
+  log "start $1' ${*:2} (progress.log lines before: $N0)"; env CAMP=$1 "${@:2}" bash $D/campaigns/run_campaign_fix.sh > /dev/null
   log "$1' script ended: $(tail -1 $CF/$1/progress.log)"
   ended_ok $1 || { pack $1; die "$1' did not end normally"; }
 }
@@ -111,6 +115,8 @@ log "deployed main_runner.py @$E4C md5=$(md5sum < $D/runner/main_runner.py | cut
 env_check E1O-p1b; diag10 E1O_p1b $PYO orion
 camp E1O E1O_P1B=1 RUNS='p1b|glare|30'
 pack E1O
+k=$(awk -F'\t' 'NR>1 && $4=="pair1_lead_brake_baseline_orion" && $5=="glare" && $12=="OK"' $CF/E1O/ledger.tsv | wc -l)   # 32nd reply §2
+[ "$k" -eq 30 ] || die "E1O p1b: valid runs $k != 30"
 log "E1O end (incl. p1b glare): $(tail -1 $CF/E1O/progress.log | cut -d' ' -f2-)"
 
 # E4 Layer A (120) + fault (60), dummy agent, simlingo python
