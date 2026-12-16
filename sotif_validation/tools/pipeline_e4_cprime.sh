@@ -61,6 +61,9 @@ pack () {  # CAMP  (E4 packs also carry the analysis scripts (25th reply §3) an
   cp $L $Z/pipeline_e4.log; cp $CF/pipeline.log $Z/pipeline_after_bprime.log 2>/dev/null   # 30th reply (3): deployed commit/md5
   case $1 in E4*) mkdir -p $Z/analysis; cp $D/runner/analyze_determinism.py $D/report/gen_report.py $Z/analysis/ ;; esac
   case $1 in E4R*) mkdir -p $Rw/replay_source; cp $C/source/* $Rw/replay_source/ ;; esac
+  # 38th reply §2: the monitor-only smoke (own folder, not in the A20M ledger) goes into the A20M results zip
+  case $1 in A20M) mkdir -p $Z/smoke; cp -r $SMO/ledger.tsv $SMO/progress.log $SMO/check_monitor_only.txt $SMO/json $SMO/validity $SMO/out $Z/smoke/ 2>/dev/null
+                   cp $D/logs/*.$SE.* $Z/smoke/ 2>/dev/null ;; esac
   for e in $(awk -F'\t' 'NR>1{print $1}' $C/ledger.tsv); do mkdir -p $Rw/runs/$e
     cp $C/out/$e.out $C/json/$e.json $Rw/runs/$e/ 2>/dev/null; cp $D/logs/*.$e.* $Rw/runs/$e/ 2>/dev/null; done
   for d in $Z $Rw; do (cd $d && find . -type f ! -name MD5SUMS.txt -print0 | sort -z | xargs -0 md5sum > MD5SUMS.txt); done
