@@ -9,6 +9,7 @@
 #        subset of runs (21st reply G-2 diagnostic): RUNS='p1i|normal|10;p2b|glare|10' (cell|cond|n runs, r01..rNN)
 #        LOGFRAMES=1 adds --log-frames (21st reply G-1; default on for A, C, E1S, E1O; off for D, B as run)
 #        EIDPFX overrides the execution-id prefix (default <CAMP>p)
+#        every OK run also passes tools/frame_offset_check.py (40th reply Q-s), else verdict FRAME_OFFSET -> stop
 #        CAMP=A20M (34th reply): SimLingo ~20 m/s monitor-only, A' settings, p1i+p2i x4x30 = 240, lks_enabled=OFF in its master
 #        E1O_P1B=1 RUNS='p1b|glare|30' (30th reply Q-q): E1O pair1_baseline glare subset, same folder/ledger
 #        E4 (research 25th reply §2): CAMP=E4A Layer A dummy 4 configs x30 (--rss, no condition, --failsafe-brake 0.30)
@@ -227,6 +228,12 @@ PYEOF
 )
       log "$EID $RP"
       [ "$NA" = 1 ] && [ ! -e "${L%.log}.rss.jsonl.gz" ] && case "$RP" in replay_check=PASS*) VERDICT=NA_RSS_OFF;; esac
+    fi
+    if [ "$VERDICT" = OK ]; then
+      # 40th reply Q-s: RSS sidecar frame must be world_frame_after_tick - 1 on every tick (record/check only)
+      FC=$($PY tools/frame_offset_check.py "$L"); FCR=$?
+      log "$EID $FC"
+      case $FCR in 0) ;; 1) VERDICT=FRAME_OFFSET ;; *) VERDICT=FRAME_CHECK_ERROR ;; esac
     fi
     $PY $OUT/compute_columns_c.py "$CELL" "$CN" "$n" $OUT/json/$EID.json "$L" "$w" "$CSV" >> $PROG 2>&1
   else

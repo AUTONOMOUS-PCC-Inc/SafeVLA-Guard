@@ -24,7 +24,7 @@ campaign_running () { pgrep -f '^bash .*campaigns/run_campaign_fix.sh' > /dev/nu
 # 32nd reply: and that end line must have been written by THIS run (lines after the count taken before it started)
 N0=0
 ended_ok () { tail -n +$((N0 + 1)) $CF/$1/progress.log 2>/dev/null | grep -q "$1' end:" && tail -1 $CF/$1/progress.log | grep -q "$1' end:" \
-  && ! grep -q "STOP" $CF/$1/progress.log; }
+  && ! tail -n +$((N0 + 1)) $CF/$1/progress.log | grep -q "STOP"; }   # 40th: E1O keeps its old STOP line
 
 env_check () {
   cmp -s <(apt-mark showhold) $CF/env_lock_20261208/2-3_showhold.txt || die "hold list changed"
@@ -88,13 +88,23 @@ replay_source () {  # CAMP E1CAMP -> sets SRC, SRCNOTE (E1 r01 of pair1_int norm
   log "$1 source: $eid md5=$m ticks=$(cat $CF/$1/source/n_ticks.txt)"
 }
 
-log "E4/C' pipeline start, E4C=$E4C (waiting for pipeline_after_bprime to pause before E4)"
-until grep -q "pipeline paused before E4" $P2 2>/dev/null; do
-  grep -q "STOP" $P2 2>/dev/null && die "pipeline_after_bprime stopped: $(grep STOP $P2 | tail -1)"
-  sleep 300
-done
-while campaign_running; do sleep 60; done
-ended_ok E1O || die "E1O did not end normally"
+STOPPED_EID=E1Op-p2b-glare-r02-20261217T083358
+if [ "${RESUME_E1O:-0}" = 1 ]; then
+  # 40th reply Q-r (ga): E1O stopped at $STOPPED_EID (STEER_ANOMALY, sidecar frame offset). Resume: keep that row,
+  # fill the same cell once, run the remaining E1O runs, then continue below. Nothing may be running.
+  log "E4/C' pipeline start, E4C=$E4C, RESUME_E1O=1 (40th reply)"
+  campaign_running && die "a campaign is running"
+  tail -1 $CF/E1O/progress.log | grep -q "STOP: gate verdict STEER_ANOMALY on the fix build ($STOPPED_EID)" \
+    || die "E1O progress.log does not end with the expected STOP line"
+else
+  log "E4/C' pipeline start, E4C=$E4C (waiting for pipeline_after_bprime to pause before E4)"
+  until grep -q "pipeline paused before E4" $P2 2>/dev/null; do
+    grep -q "STOP" $P2 2>/dev/null && die "pipeline_after_bprime stopped: $(grep STOP $P2 | tail -1)"
+    sleep 300
+  done
+  while campaign_running; do sleep 60; done
+  ended_ok E1O || die "E1O did not end normally"
+fi
 
 # deploy: the copy replaced must be the reviewed 00fdd1f one; the new one adds only the E4 modes
 NEW=$CF/run_campaign_fix_$E4C.sh
@@ -113,6 +123,24 @@ added=$(grep -c '^+[^+]' $CF/E4_main_runner.diff); removed=$(grep -c '^-[^-]' $C
 [ "$added" -eq 10 ] && [ "$removed" -eq 1 ] || die "main_runner diff not as reviewed (added=$added removed=$removed)"
 cp $D/runner/main_runner.py $CF/main_runner_G1_00fdd1f.py && cp $NEWM $D/runner/main_runner.py || die "deploy main_runner"
 log "deployed main_runner.py @$E4C md5=$(md5sum < $D/runner/main_runner.py | cut -c1-32) (diff: $CF/E4_main_runner.diff)"
+# 40th reply Q-s: frame alignment checker used by the gate (new file)
+[ -e $D/tools/frame_offset_check.py ] && die "tools/frame_offset_check.py already exists in the execution folder"
+git -C $REPO show $E4C:sotif_validation/tools/frame_offset_check.py > $D/tools/frame_offset_check.py || die "deploy frame_offset_check.py"
+log "deployed tools/frame_offset_check.py @$E4C md5=$(md5sum < $D/tools/frame_offset_check.py | cut -c1-32)"
+
+if [ "${RESUME_E1O:-0}" = 1 ]; then
+  env_check E1O-resume; diag10 E1O_resume $PYO orion
+  # one fill of the stopped cell (p2b, glare, r02), new execution id; the stopped row stays in the ledger
+  N0=$(wc -l < $CF/E1O/progress.log)
+  env CAMP=E1O FILL="p2b|glare|2|$STOPPED_EID|sidecar frame offset 0 from tick 7" bash $D/campaigns/run_campaign_fix.sh > /dev/null
+  tail -n +$((N0 + 1)) $CF/E1O/progress.log | grep -q "FILL end: exit=0 verdict=OK" \
+    || die "E1O fill did not end OK: $(tail -n +$((N0 + 1)) $CF/E1O/progress.log | grep 'FILL end' | tail -1)"
+  log "E1O fill: $(tail -n +$((N0 + 1)) $CF/E1O/progress.log | grep 'FILL end' | tail -1)"
+  camp E1O                                   # remaining runs; done_ok skips the 301 OK + the fill
+  k=$(awk -F'\t' 'NR>1 && $12=="OK" && $4!="pair1_lead_brake_baseline_orion"' $CF/E1O/ledger.tsv | wc -l)
+  [ "$k" -eq 360 ] || die "E1O: valid runs before p1b $k != 360"
+  log "E1O 360 valid (incl. 1 fill); invalid row kept: $STOPPED_EID"
+fi
 
 # E1O + pair1_baseline glare x30 (30th reply Q-q): ORION, B' settings, monitor-only, subset in the E1O folder
 env_check E1O-p1b; diag10 E1O_p1b $PYO orion
@@ -120,6 +148,8 @@ camp E1O E1O_P1B=1 RUNS='p1b|glare|30'
 pack E1O
 k=$(awk -F'\t' 'NR>1 && $4=="pair1_lead_brake_baseline_orion" && $5=="glare" && $12=="OK"' $CF/E1O/ledger.tsv | wc -l)   # 32nd reply §2
 [ "$k" -eq 30 ] || die "E1O p1b: valid runs $k != 30"
+k=$(awk -F'\t' 'NR>1 && $12=="OK"' $CF/E1O/ledger.tsv | wc -l)   # 40th reply: 390 (360 + glare 30)
+[ "$k" -eq 390 ] || die "E1O: valid runs $k != 390"
 log "E1O end (incl. p1b glare): $(tail -1 $CF/E1O/progress.log | cut -d' ' -f2-)"
 
 # E4 Layer A (120) + fault (60), dummy agent, simlingo python
