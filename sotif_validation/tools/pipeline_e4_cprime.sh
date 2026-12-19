@@ -33,7 +33,7 @@ env_check () {
   log "env check OK ($1)"
 }
 diag10 () {  # name python [orion]
-  local O=$CF/diag10_$1
+  local O=$CF/diag10_$1_$(date -u +%Y%m%dT%H%M%S)   # 49th: new folder per call (diag script appends to an existing tsv)
   if [ "$3" = orion ]; then
     EGG=$EGG PYBIN=$2 PYPATH_PREFIX=$ORION_PP_PRE PYPATH_SUFFIX=$ORION_PP_SUF OUT=$O N_BASE=10 N_TICK=0 bash $D/tools/diag_rss_max_steer.sh > /dev/null
   else
