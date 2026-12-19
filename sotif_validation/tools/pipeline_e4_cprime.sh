@@ -94,8 +94,24 @@ if [ "${RESUME_E1O:-0}" = 1 ]; then
   # fill the same cell once, run the remaining E1O runs, then continue below. Nothing may be running.
   log "E4/C' pipeline start, E4C=$E4C, RESUME_E1O=1 (40th reply)"
   campaign_running && die "a campaign is running"
-  tail -1 $CF/E1O/progress.log | grep -q "STOP: gate verdict STEER_ANOMALY on the fix build ($STOPPED_EID)" \
-    || die "E1O progress.log does not end with the expected STOP line"
+  # 46th reply §2: only two start states are allowed
+  #  (i)  last line of E1O progress.log = the STOP line of $STOPPED_EID (nothing deployed yet)
+  #  (ii) the fill attempt $INTERRUPTED_EID was cut by the dev autostop shutdown (12-18 13:18Z): last line = its
+  #       "--- <eid> (" line right after "FILL start ... fill_of=$STOPPED_EID", ledger = 302 rows ending with
+  #       $STOPPED_EID, no tick log / sidecar for that eid (the 3 approved files are already deployed)
+  INTERRUPTED_EID=E1Op-p2b-glare-r02-20261218T131609
+  RL=$(awk 'NR>1' $CF/E1O/ledger.tsv | wc -l); RLAST=$(tail -1 $CF/E1O/ledger.tsv | cut -f1)
+  if tail -1 $CF/E1O/progress.log | grep -q "STOP: gate verdict STEER_ANOMALY on the fix build ($STOPPED_EID)"; then
+    RESUME_STATE=i
+  elif tail -1 $CF/E1O/progress.log | grep -q -- "--- $INTERRUPTED_EID (" \
+     && tail -2 $CF/E1O/progress.log | head -1 | grep -q "FILL start: pair2_cut_in_baseline_orion glare r2 fill_of=$STOPPED_EID" \
+     && [ "$RL" -eq 302 ] && [ "$RLAST" = "$STOPPED_EID" ] \
+     && ! ls $D/logs/*.$INTERRUPTED_EID.* > /dev/null 2>&1; then
+    RESUME_STATE=ii
+  else
+    die "E1O resume: start state is neither (i) nor (ii) (ledger rows=$RL last=$RLAST; last line: $(tail -1 $CF/E1O/progress.log | cut -c1-120))"
+  fi
+  log "E1O resume start state ($RESUME_STATE)"
 else
   log "E4/C' pipeline start, E4C=$E4C (waiting for pipeline_after_bprime to pause before E4)"
   until grep -q "pipeline paused before E4" $P2 2>/dev/null; do
@@ -107,6 +123,15 @@ else
 fi
 
 # deploy: the copy replaced must be the reviewed 00fdd1f one; the new one adds only the E4 modes
+if [ "${RESUME_STATE:-}" = ii ]; then
+  # 46th reply §2: keep the 3 files deployed at 12-18 13:11:47Z; only verify the approved md5s (44th reply §2)
+  for pair in "campaigns/run_campaign_fix.sh f261a9278eaf1cebc5665a07d7005c11" "runner/main_runner.py e5575319e364547a8304614cd0dd0d3a" \
+              "tools/frame_offset_check.py 59341aca7833ec9f91343a3adbf0b58f"; do
+    set -- $pair; m=$(md5sum < $D/$1 | cut -c1-32)
+    [ "$m" = "$2" ] || die "deployed $1 md5=$m != approved $2"
+    log "verified deployed $1 md5=$m (approved, not re-deployed)"
+  done
+else
 NEW=$CF/run_campaign_fix_$E4C.sh
 git -C $REPO show $E4C:sotif_validation/campaigns/run_campaign_fix.sh > $NEW || die "git show $E4C"
 [ "$(md5sum < $D/campaigns/run_campaign_fix.sh)" = "$(git -C $REPO show 00fdd1f:sotif_validation/campaigns/run_campaign_fix.sh | md5sum)" ] \
@@ -127,12 +152,15 @@ log "deployed main_runner.py @$E4C md5=$(md5sum < $D/runner/main_runner.py | cut
 [ -e $D/tools/frame_offset_check.py ] && die "tools/frame_offset_check.py already exists in the execution folder"
 git -C $REPO show $E4C:sotif_validation/tools/frame_offset_check.py > $D/tools/frame_offset_check.py || die "deploy frame_offset_check.py"
 log "deployed tools/frame_offset_check.py @$E4C md5=$(md5sum < $D/tools/frame_offset_check.py | cut -c1-32)"
+fi
 
 if [ "${RESUME_E1O:-0}" = 1 ]; then
   env_check E1O-resume; diag10 E1O_resume $PYO orion
   # one fill of the stopped cell (p2b, glare, r02), new execution id; the stopped row stays in the ledger
   N0=$(wc -l < $CF/E1O/progress.log)
-  env CAMP=E1O FILL="p2b|glare|2|$STOPPED_EID|sidecar frame offset 0 from tick 7" bash $D/campaigns/run_campaign_fix.sh > /dev/null
+  WHY="sidecar frame offset 0 from tick 7"
+  [ "$RESUME_STATE" = ii ] && WHY="$WHY;prior_fill_attempt=$INTERRUPTED_EID interrupted before tick 0 by dev autostop shutdown"
+  env CAMP=E1O FILL="p2b|glare|2|$STOPPED_EID|$WHY" bash $D/campaigns/run_campaign_fix.sh > /dev/null
   tail -n +$((N0 + 1)) $CF/E1O/progress.log | grep -q "FILL end: exit=0 verdict=OK" \
     || die "E1O fill did not end OK: $(tail -n +$((N0 + 1)) $CF/E1O/progress.log | grep 'FILL end' | tail -1)"
   log "E1O fill: $(tail -n +$((N0 + 1)) $CF/E1O/progress.log | grep 'FILL end' | tail -1)"
